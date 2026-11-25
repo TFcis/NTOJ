@@ -109,6 +109,8 @@ class ChalListStateCallback:
             return None  # Skip this connection
 
         chal: Challenge = self.conn_state[conn]['chals'][chal_id]
+        if chal is None:
+            return None
         err, viewer = await UserService.inst.info_acct(conn.acct_id)
         if err:
             return None
@@ -123,8 +125,32 @@ class ChalListStateCallback:
             return None
 
         async def gen():
-            _, total_result = await ChalService.inst.get_total_result(chal_id)
-            return json.dumps({"chal_id": chal_id, **asdict(total_result)}, cls=_Encoder)
+            err, total_result = await ChalService.inst.get_total_result(chal_id)
+            if err or total_result is None:
+                return None
+
+            result = asdict(total_result)
+
+            can_see = False
+            if viewer.acct_id == chal.acct_id:
+                can_see = True
+            elif (contest_id == 0 and viewer.is_kernel()
+                and (owner is None or viewer.acct_id in config.lock_user_list)
+                and viewer.acct_id in config.can_see_code_user):
+                can_see = True
+
+            elif chal.contest_id != 0:
+                # NOTE: check in can_view_challenge_update
+                can_see = True
+
+            if not can_see:
+                result["message"] = ""
+                result["message_type"] = MessageType.NONE.value
+
+            return json.dumps(
+                {"chal_id": chal_id, **result},
+                cls=_Encoder,
+            )
 
         if chal.contest_id != 0:
             err, contest = await ContestService.inst.get_contest(chal.contest_id)
