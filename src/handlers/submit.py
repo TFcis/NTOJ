@@ -156,5 +156,7 @@ class SubmitHandler(RequestHandler):
         err, chal = await ChalService.inst.get_chal(chal_id)
         if err:
             return self.error(err)
+        if self.contest and chal.contest_id != self.contest.contest_id:
+            return self.error(("Eacces", "Permission denied"))
         pro_id = chal.pro_id
         return await self._dispatch_to_problem_handler(pro_id)

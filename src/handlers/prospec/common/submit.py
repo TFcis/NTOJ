@@ -195,7 +195,7 @@ class ProblemSubmitHandler(RequestHandler):
         self.error(("S", chal_id))
 
     @submit_dispatcher.action("rechal")
-    async def rechal_submission(self):
+    async def rechal_challenge(self):
         allow_statuses = ProConst.PRO_STATUS_NORMAL_USER
 
         if self.contest:
@@ -216,20 +216,22 @@ class ProblemSubmitHandler(RequestHandler):
                 priority = ChalConst.NORMAL_REJUDGE_PRI
                 allow_statuses = ProConst.PRO_STATUS_KERNEL_USER
 
-            err, _ = await ChalService.inst.reset_chal(chal_id)
             err, chal = await ChalService.inst.get_chal(chal_id)
+            if self.contest and chal.contest_id != self.contest.contest_id:
+                return self.error(("Eacces", "Permission denied"))
 
             pro_id = chal.pro_id
             compiler_type = chal.compiler_type
+
             err, pro = await ProService.inst.get_pro(pro_id, allow_statuses)
             if err:
                 return self.error(err)
-        else:
-            return self.error(("Eunk", "Unknown error"))
 
-        err, pro = await ProService.inst.get_pro(pro_id, ProConst.PRO_STATUS_FULL)
-        if err:
-            return self.error(err)
+            err, _ = await ChalService.inst.reset_chal(chal_id)
+            if err:
+                return self.error(err)
+        else:
+            return self.error(("Eacces", "Permission denied"))
 
         # Only filter system-test if in contest AND contest has system test enabled
         # Contest Admin always runs full test (include system-test)

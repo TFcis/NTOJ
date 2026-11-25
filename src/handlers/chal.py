@@ -669,6 +669,8 @@ class ChalHandler(RequestHandler):
             return self.error(("Enoext", "Contest not found"))
 
         elif self.contest:
+            if chal.contest_id != self.contest.contest_id:
+                return self.error(("Eacces", "Permission denied"))
             if not self.contest_access.can_view_challenge(chal.acct_id):
                 return self.error(("Eacces", "Permission denied"))
             allow_statuses = ProConst.PRO_STATUS_CONTEST_USER
@@ -748,6 +750,8 @@ class ChalHandler(RequestHandler):
         err, chal = await ChalService.inst.get_chal(chal_id, with_result=True)
         if err:
             return self.error(err)
+        if self.contest and chal.contest_id != self.contest.contest_id:
+            return self.error(("Eacces", "Permission denied"))
 
         chal.total_result.reset()
         chal.total_result.message = reason
