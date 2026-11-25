@@ -492,6 +492,17 @@ class ContestService:
                         error_group.append(('Eacces', f'Cannot add hidden status problem {pro_id}'))
                         contest.pro_list.pop(pro_id)
                         continue
+                    if (
+                        not acct.is_kernel()
+                        and pro_id not in existing_pro_ids
+                        and pro_status != ProConst.STATUS_ONLINE
+                    ):
+                        error_group.append((
+                            "Eacces",
+                            f"Cannot add restricted problem {pro_id}",
+                        ))
+                        contest.pro_list.pop(pro_id)
+                        continue
 
                     challenge_style = v.get('challenge_style', ChallengeResultStyle.FULL)
                     result = await con.fetch('''
