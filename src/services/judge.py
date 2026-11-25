@@ -167,6 +167,7 @@ class JudgeServerService:
                     ),
                 )
 
+            await RateService.inst.refresh_acct_rate(self.chal_map[chal_id]['acct_id'])
             self.running_chal_cnt -= 1
             await self.rs.publish(
                 'judgechalcnt_sub',
@@ -365,6 +366,6 @@ class JudgeServerClusterService:
             _, status = self.get_server_status(idx)
 
             await self.queue.put([status['running_chal_cnt'], judge_id])
-            self.servers[idx].chal_map[data['chal_id']] = {"pro_id": pro_id, "contest_id": contest_id}
+            self.servers[idx].chal_map[data['chal_id']] = {"pro_id": pro_id, "contest_id": contest_id, "acct_id": data['acct_id']}
 
             break
