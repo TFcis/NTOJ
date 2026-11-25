@@ -186,7 +186,7 @@ class ContestManageGeneralHandler(RequestHandler):
         for pro_id in self.contest.pro_list:
             self.contest.pro_list[pro_id]["score_type"] = new_score_type
 
-        await ContestService.inst.update_contest(self.acct, self.contest)
+        await ContestService.inst.update_contest(self.acct, self.contest, prolist_updated=True, userlist_updated=True)
         await ContestService.inst.invalidate_scoreboard_cache(
             self.contest.contest_id
         )
