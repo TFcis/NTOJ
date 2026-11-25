@@ -1,5 +1,15 @@
 'use strict';
 
+// Read the current token for every request; never forward it across origins.
+$.ajaxPrefilter(function(options, originalOptions, xhr) {
+    const method = (options.type || 'GET').toUpperCase();
+    if (/^(GET|HEAD|OPTIONS)$/.test(method)) return;
+    if (new URL(options.url, window.location.href).origin !== window.location.origin) return;
+    const token = document.cookie.match(/(?:^|;\s*)_xsrf=([^;]*)/);
+    if (token) xhr.setRequestHeader('X-XSRFToken', decodeURIComponent(token[1]));
+});
+
+
 // from https://medium.com/enjoy-life-enjoy-coding/typescript-%E5%96%84%E7%94%A8-enum-%E6%8F%90%E9%AB%98%E7%A8%8B%E5%BC%8F%E7%9A%84%E5%8F%AF%E8%AE%80%E6%80%A7-%E5%9F%BA%E6%9C%AC%E7%94%A8%E6%B3%95-feat-javascript-b20d6bbbfe00
 const newEnum = (descriptions) => {
     const result = {};

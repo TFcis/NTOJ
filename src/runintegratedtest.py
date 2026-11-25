@@ -79,6 +79,7 @@ def m(event):
         ur.get_url(db2, rs2, pool2),
         autoescape="xhtml_escape",
         cookie_secret=TestConfig.COOKIE_SEC,
+        xsrf_cookies=True,
     )
 
     httpsrv = tornado.httpserver.HTTPServer(app, xheaders=True)

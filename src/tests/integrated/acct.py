@@ -4,7 +4,7 @@ from services.chal import ChalConst
 from services.user import UserService
 from services.rate import RateService
 
-from .util import AsyncTest, AccountContext
+from .util import AsyncTest, AccountContext, XsrfSession
 from tornado.websocket import websocket_connect
 from tornado.httpclient import HTTPRequest
 
@@ -12,7 +12,7 @@ from tornado.httpclient import HTTPRequest
 class SignTest(AsyncTest):
     async def main(self):
         # signup but failed
-        res = requests.post('http://localhost:5501/be/sign', data={
+        res = XsrfSession().post('http://localhost:5501/be/sign', data={
             'reqtype': 'signup',
             'name': 'test1',
             'mail': 'test1@test',
@@ -24,7 +24,7 @@ class SignTest(AsyncTest):
             self.assertEqual(result[0]['last_value'], 2)
 
         # signin block by wrong password
-        res = requests.post('http://localhost:5501/be/sign', data={
+        res = XsrfSession().post('http://localhost:5501/be/sign', data={
             'reqtype': 'signin',
             'mail': 'admin@test',
             'pw': 'test',
@@ -38,7 +38,7 @@ class SignTest(AsyncTest):
         acct.specific_ip = '192.168.11.10'
         await UserService.inst.update_acct(acct)
 
-        res = requests.post('http://localhost:5501/be/sign', data={
+        res = XsrfSession().post('http://localhost:5501/be/sign', data={
             'reqtype': 'signin',
             'mail': 'admin@test',
             'pw': 'testtest',
@@ -70,7 +70,7 @@ class SignTest(AsyncTest):
             self.assertAPIReturnValue(res.text, ('Esign', 'Already signed in'))
 
         # NOTE: should not signout without signin
-        res = requests.post('http://localhost:5501/be/sign', data={
+        res = XsrfSession().post('http://localhost:5501/be/sign', data={
             'reqtype': 'signout',
         })
         self.assertAPIReturnValue(res.text, ('Esign', 'Not signed in'))
@@ -143,7 +143,7 @@ class AcctPageTest(AsyncTest):
             })
             self.assertAPIReturnValue(res.text , ('Eacces', 'Permission denied'))
 
-        res = requests.post('http://localhost:5501/be/sign', data={
+        res = XsrfSession().post('http://localhost:5501/be/sign', data={
             'reqtype': 'signin',
             'mail': 'test1@test',
             'pw': 'test',
