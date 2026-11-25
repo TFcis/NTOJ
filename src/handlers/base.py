@@ -229,6 +229,21 @@ class UnifiedWebSocketHandler(tornado.websocket.WebSocketHandler):
     def check_origin(self, _: str) -> bool:
         return True
 
+    async def check_session(self):
+        if self.session_id is None:
+            return True
+
+        try:
+            err, acct_id, _ = await UserService.inst.info_sign(self)
+        except Exception:
+            err, acct_id = "Esign", None
+
+        if err or acct_id != self.acct_id:
+            self.close(code=4000, reason="Session expired or revoked")
+            return False
+
+        return True
+
     @classmethod
     async def get_shared_pubsub(cls):
         """Get or create the shared Redis pubsub connection"""
@@ -407,6 +422,7 @@ class UnifiedWebSocketHandler(tornado.websocket.WebSocketHandler):
 
                     failed_conns = []
                     # Take a snapshot of current subscriptions to avoid races
+                    # TODO: check session validity here
                     async with cls._subscriptions_lock:
                         snapshot = list(cls.subscriptions.items())
                     for conn, types in snapshot:
@@ -458,6 +474,9 @@ class UnifiedWebSocketHandler(tornado.websocket.WebSocketHandler):
         self.acct_id = int(acct_id_cookie) if acct_id_cookie is not None else 0
         self.session_id = self.get_cookie("id")
 
+        if not await self.check_session():
+            return
+
         self.start_ping()
 
     def start_ping(self):
@@ -501,6 +520,9 @@ class UnifiedWebSocketHandler(tornado.websocket.WebSocketHandler):
         - register: Subscribe to a message type
         - unregister: Unsubscribe from a message type
         """
+
+        if not await self.check_session():
+            return
 
         try:
             msg = json.loads(message)
