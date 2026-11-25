@@ -56,7 +56,7 @@ class RateService:
                         f'''
                         WITH accepted_tests AS (
                             SELECT DISTINCT
-                                c.acct_id, t.pro_id, t.subtask_id, t.rate
+                                c.acct_id, t.pro_id, t.subtask_id, MAX(t.rate) as rate
                             FROM
                                 subtask_result t
                             INNER JOIN problem p
@@ -67,6 +67,7 @@ class RateService:
                                 p.status = {ProConst.STATUS_ONLINE}
                                 AND t.state IN ({ChalConst.STATE_AC}, {ChalConst.STATE_PC})
                                 AND c.acct_id = $1
+                            GROUP BY c.acct_id, t.pro_id, t.subtask_id
                         )
                         SELECT
                             SUM(at.rate) AS total_rate
