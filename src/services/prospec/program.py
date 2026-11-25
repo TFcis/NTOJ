@@ -249,13 +249,15 @@ async def emit_program_chal(
                     for subtask_id, subtask_config in system_test_subtasks.items():
                         await ChalService.inst.update_subtask_result(
                             chal_id,
-                            SubtaskResult(subtask_id, ChalConst.STATE_SKIPPED, 0, 0, decimal.Decimal())
+                            SubtaskResult(subtask_id, ChalConst.STATE_SKIPPED, 0, 0, decimal.Decimal()),
+                            con=con,
                         )
                         # Mark all testdatas in this system-test subtask as SKIPPED
                         for testdata in subtask_config.testdatas:
                             await ChalService.inst.update_testdata_result(
                                 chal_id,
-                                TestdataResult(testdata.testdata_id, ChalConst.STATE_SKIPPED, 0, 0, "", MessageType.NONE)
+                                TestdataResult(testdata.testdata_id, ChalConst.STATE_SKIPPED, 0, 0, "", MessageType.NONE),
+                                con=con,
                             )
 
                     # Process pretest subtasks (non-system-test subtasks)
