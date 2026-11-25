@@ -9,7 +9,7 @@ from services.pro import ProConst, ProService
 from services.user import UserService, UserConst
 from services.judge import JudgeServerClusterService
 from services.rate import RateService
-from .util import AccountContext, AsyncTest
+from .util import AccountContext, AsyncTest, BaseUrlSession
 from .manage.acct import ManageAcctTest
 from .manage.pro.filemanager import ManageProFileManagerTest
 from .manage.prospec.batch.test_update import BatchUpdateTest
@@ -30,7 +30,7 @@ from .submit import SubmitTest
 
 class IntegratedTest(AsyncTest):
     async def init(self):
-        self.session = requests.Session()
+        self.session = BaseUrlSession()
         _, acct_id = await UserService.inst.sign_up('admin@test', 'testtest', 'admin')
         _, acct = await UserService.inst.info_acct(acct_id)
         acct.acct_type = UserConst.ACCTTYPE_KERNEL

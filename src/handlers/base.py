@@ -93,6 +93,11 @@ class RequestHandler(tornado.web.RequestHandler):
 
         super().__init__(*args, **kwargs)
 
+    def prepare(self):
+        if self.request.method in ("GET", "HEAD"):
+            # Bootstrap the double-submit token before the SPA's first POST.
+            _ = self.xsrf_token
+
     def error(self, err: tuple[str, Any], encoder=None):
         # TODO: need title
         self.finish(json.dumps({"status": err[0], "data": err[1]}, cls=encoder))
