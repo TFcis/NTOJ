@@ -2,6 +2,7 @@ import json
 import decimal
 import asyncio
 import logging
+from collections import deque
 
 from tornado.websocket import websocket_connect
 
@@ -11,8 +12,56 @@ from services.contest_scoreboard import ContestScoreboardRevealService
 
 logger = logging.getLogger("tornado.application")
 
-update_chal_task_running_cnt = 0
 MAX_UPDATE_CHAL_TASK_CNT = 32
+
+class ChallengeUpdateDispatcher:
+    def __init__(self):
+        self.pending = {}
+        self.ready = asyncio.Queue()
+        self.workers = []
+
+    def start(self):
+        if not self.workers:
+            self.workers = [
+                asyncio.create_task(self.worker())
+                for _ in range(MAX_UPDATE_CHAL_TASK_CNT)
+            ]
+
+    def submit(self, server, ret):
+        chal_id = int(json.loads(ret)["chal_id"])
+        queue = self.pending.get(chal_id)
+
+        if queue is None:
+            queue = deque()
+            self.pending[chal_id] = queue
+            self.ready.put_nowait(chal_id)
+
+        queue.append((server, ret))
+
+    async def worker(self):
+        while True:
+            chal_id = await self.ready.get()
+            queue = self.pending[chal_id]
+            server, ret = queue.popleft()
+
+            try:
+                await server.response_handle(ret)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception(
+                    "Failed to update challenge %s", chal_id
+                )
+            finally:
+                if queue:
+                    self.ready.put_nowait(chal_id)
+                else:
+                    del self.pending[chal_id]
+
+                self.ready.task_done()
+
+
+_update_dispatcher = None
 
 class JudgeServerService:
     def __init__(self, rs, server_name: str, server_url: str, codes_path: str, problems_path: str, judge_id) -> None:
@@ -24,29 +73,20 @@ class JudgeServerService:
         self.problems_path = problems_path
         self.status = True
         self.ws = None
-        self.queue = asyncio.Queue()
-        self.event = asyncio.Event()
 
         self.chal_map = {}
         self.running_chal_cnt = 0
 
         self.main_task = None
-        self.loop_task = None
 
     async def start(self):
+        global _update_dispatcher
+
+        if _update_dispatcher is None:
+            _update_dispatcher = ChallengeUpdateDispatcher()
+
+        _update_dispatcher.start()
         self.main_task = asyncio.create_task(self.connect_server())
-        self.event.set()
-        self.loop_task = asyncio.create_task(self.update_chal_task_loop())
-
-    async def update_chal_task_loop(self):
-        global update_chal_task_running_cnt
-        while await self.event.wait():
-            while update_chal_task_running_cnt < MAX_UPDATE_CHAL_TASK_CNT:
-                task = await self.queue.get()
-                asyncio.create_task(task)
-                update_chal_task_running_cnt += 1
-
-            self.event.clear()
 
     async def connect_server(self):
         try:
@@ -67,8 +107,7 @@ class JudgeServerService:
                 break
 
             try:
-                await self.queue.put(self.response_handle(ret))
-                self.event.set()
+                _update_dispatcher.submit(self, ret)
             except Exception as e:
                 logger.error(f"Error handling response from judge server {self.server_name}: {e}", exc_info=True)
 
@@ -197,10 +236,6 @@ class JudgeServerService:
             await RateService.inst.refresh_pro_topcoder(pro_id)
             self.chal_map.pop(res['chal_id'])
 
-        global update_chal_task_running_cnt
-        update_chal_task_running_cnt -= 1
-        self.event.set()
-
     async def disconnect_server(self):
         if not self.status:
             return ('Ejudge', 'Judge already disconnected')
@@ -210,9 +245,7 @@ class JudgeServerService:
             self.running_chal_cnt = 0
             self.ws.close()
             self.main_task.cancel()
-            self.loop_task.cancel()
             self.main_task = None
-            self.loop_task = None
         except:
             logger.error(f"Failed to disconnect judge server {self.server_name}", exc_info=True)
             return ('Ejudge', 'Disconnect judge failed')
