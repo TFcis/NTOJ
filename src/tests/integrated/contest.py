@@ -1006,6 +1006,33 @@ class FlexibleContestTimeTest(AsyncTest):
         await self._test_ioi_scoreboard_and_cache()
         await self._test_icpc_scoreboard()
         await self._test_edit_active_session_limits()
+        await self._test_scoring_mode_changes()
+
+    async def _test_scoring_mode_changes(self):
+        now = datetime.datetime.now()
+        config = self._config(
+            'flexible scoring mode', now, now + datetime.timedelta(hours=2), 3600,
+        )
+        with AccountContext('admin@test', 'testtest') as admin:
+            contest_id = await self._create_contest(admin, config, pro_ids=(8,))
+            res = admin.post(f'contests/{contest_id}/manage/pro', data={
+                'reqtype': 'update_score_type', 'pro_id': 8,
+                'score_type': ProblemScoreType.IOI2013,
+            })
+            self.assertAPIReturnSuccess(res.text)
+            for mode, expected in (
+                (ContestMode.IOI, ProblemScoreType.IOI2013),
+                (ContestMode.ACM, ProblemScoreType.ICPC),
+                (ContestMode.IOI, ProblemScoreType.IOI2017),
+            ):
+                config['contest_mode'] = mode
+                res = admin.post(f'contests/{contest_id}/manage/general', data=config)
+                self.assertAPIReturnSuccess(res.text)
+                score_type = await ContestService.inst.db.fetchval(
+                    'SELECT score_type FROM contest_problem_joints '
+                    'WHERE contest_id = $1 AND pro_id = 8', contest_id,
+                )
+                self.assertEqual(score_type, expected)
 
     async def _test_edit_active_session_limits(self):
         now = datetime.datetime.now(datetime.UTC)

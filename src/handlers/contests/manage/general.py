@@ -114,6 +114,7 @@ class ContestManageGeneralHandler(RequestHandler):
 
         self.contest.name = name
 
+        mode_changed = contest_mode != self.contest.contest_mode
         self.contest.contest_mode = contest_mode
         if contest_end <= contest_start:
             return self.error(("Eparam", "Contest end time should be later than start time"))
@@ -182,11 +183,14 @@ class ContestManageGeneralHandler(RequestHandler):
         if self.contest.freeze_scoreboard_period != freeze_scoreboard_period:
             self.contest.freeze_scoreboard_period = freeze_scoreboard_period
 
-        new_score_type = ProblemScoreType.ICPC if contest_mode == ContestMode.ACM else ProblemScoreType.IOI2017
-        for pro_id in self.contest.pro_list:
-            self.contest.pro_list[pro_id]["score_type"] = new_score_type
+        if mode_changed:
+            score_type = ProblemScoreType.ICPC if contest_mode == ContestMode.ACM else ProblemScoreType.IOI2017
+            for problem in self.contest.pro_list.values():
+                problem["score_type"] = score_type
 
-        await ContestService.inst.update_contest(self.acct, self.contest, prolist_updated=True, userlist_updated=True)
+        await ContestService.inst.update_contest(
+            self.acct, self.contest, prolist_updated=mode_changed, userlist_updated=True
+        )
         await ContestService.inst.invalidate_scoreboard_cache(
             self.contest.contest_id
         )
