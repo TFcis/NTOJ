@@ -63,10 +63,6 @@ class AcctHandler(RequestHandler):
 
             prolist2.append(tmp)
 
-        def chunk_list(la, size):
-            for i in range(0, len(la), size):
-                yield la[i : i + size]
-
         rate_data["rate"] = math.floor(rate_data["rate"])
         rate_data["ac_pro_cnt"] = ac_pro_cnt
 
@@ -80,7 +76,7 @@ class AcctHandler(RequestHandler):
             acct=acct,
             rate=rate_data,
             total_pro_cnt=len(prolist),
-            prolist=chunk_list(prolist2, 10),
+            prolist=prolist2
         )
 
 
@@ -109,10 +105,12 @@ class AcctConfigHandler(RequestHandler):
             ).items():
                 session_key = hashlib.md5(session_key).hexdigest()
                 session_keys[session_key] = unpackb(v)
+        elif not self.acct.is_kernel():
+            return self.error(PERMISSION_DENIED_ERROR)
 
         await self.render(
             "acct/acct-config",
-            f"{self.acct.name}'s Account Config",
+            f"{acct.name}'s Account Config",
             acct=acct,
             session_keys=session_keys,
             current_session_key=current_session_key,
