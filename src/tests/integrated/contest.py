@@ -1375,7 +1375,7 @@ class FlexibleContestTimeTest(AsyncTest):
                 admin_session,
                 config,
                 acct_ids=(5, 6),
-                pro_ids=(8,),
+                pro_ids=(9, 8),
             )
 
         with AccountContext('contest2@test', 'test') as user_session:
@@ -1415,13 +1415,13 @@ class FlexibleContestTimeTest(AsyncTest):
             self.assertEqual(options['session_end'], contest.contest_end)
             self.assertEqual(contest.freeze_scoreboard_period, 0)
 
-            for path in (
-                f'contests/{contest_id}/proset',
-                f'contests/{contest_id}/pro/8',
-                f'contests/{contest_id}/submit/8',
-            ):
-                res = user_session.get(path)
-                self.assertNotIn('Eacces', res.text)
+            base = f'contests/{contest_id}'
+            proset = user_session.get(f'{base}/proset').text
+            self.assertIn('>pA. Move 3</a>', proset)
+            self.assertIn('>pB. Move 2</a>', proset)
+            for path in ('pro/8', 'submit/8'):
+                res = user_session.get(f'{base}/{path}')
+                self.assertIn('<h3>8 / pB. Move 2</h3>', res.text)
 
             res = user_session.post(f'contests/{contest_id}/scoreboard', data={})
             self.assertAPIReturnSuccess(res.text)
@@ -1434,6 +1434,9 @@ class FlexibleContestTimeTest(AsyncTest):
             ChalConst.STATE_AC,
             100,
         )
+        with AccountContext('contest2@test', 'test') as owner:
+            self.assertIn('>pB. 8</a>', owner.get(f'{base}/chal?pro_id=8').text)
+            self.assertIn('>pB. 8 / Move 2</a>', owner.get(f'{base}/chal/{challenge_id}').text)
         with AccountContext('contest3@test', 'test') as pending_session:
             for path in (
                 f'contests/{contest_id}/proset',

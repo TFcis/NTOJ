@@ -8,6 +8,7 @@ from services.judge import JudgeServerClusterService
 from services.pro import ProService, ProConst, ProType
 from services.user import UserService, UserConst
 from services.contests import UserStatus
+from utils.htmlgen import contest_problem_prefixes, problem_display_name
 
 
 submit_dispatcher = ActionDispatcher()
@@ -55,6 +56,7 @@ class ProblemSubmitHandler(RequestHandler):
             allow_compilers = spec_config.allow_compilers
 
             # If in contest, filter by contest's allowed compilers
+            contest = None
             if contest_id != 0:
                 from services.contests import ContestService
 
@@ -64,9 +66,11 @@ class ProblemSubmitHandler(RequestHandler):
                         contest.allow_compilers
                     )
 
+            pro_name = problem_display_name(pro, contest_problem_prefixes(contest))
             await self.render(
                 self.template,
-                f"Submit - {pro.name}",
+                f"Submit - {pro_name}",
+                pro_name=pro_name,
                 pro=pro,
                 allow_compilers=allow_compilers,
                 contest_id=contest_id,

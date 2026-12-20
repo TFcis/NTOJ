@@ -1,4 +1,6 @@
 {% import config %}
+{% from utils.htmlgen import contest_problem_prefixes %}
+{% set prefixes = contest_problem_prefixes(contest) %}
 {% from services.chal import ChalConst, COMPILER_INFOS, Compiler %}
 
 <style>
@@ -283,7 +285,7 @@ input {
                             <td><a href="{{ url(f'/pro/{ chal.pro_id }/') }}">{{ chal.pro_id }}</a></td>
                         {% else %}
                             <td><a href="{{ url(f'/contests/{ chal.contest_id }/chal/{ chal.chal_id }/') }}">{{ chal.chal_id }}</a></td>
-                            <td><a href="{{ url(f'/contests/{ chal.contest_id }/pro/{ chal.pro_id }/') }}">{{ chal.pro_id }}</a></td>
+                            <td><a href="{{ url(f'/contests/{ chal.contest_id }/pro/{ chal.pro_id }/') }}">{{ prefixes.get(chal.pro_id, "") }}{{ chal.pro_id }}</a></td>
                         {% end %}
 
                         <td><a href="{{ url(f'/acct/{ chal.acct_id }/') }}">{{ chal.acct_name }}</a></td>

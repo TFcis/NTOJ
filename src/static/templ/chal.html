@@ -1,6 +1,7 @@
 {% import config %}
 {% from services.chal import ChalConst, MessageType %}
 {% from services.contests import ChallengeResultStyle %}
+{% from utils.htmlgen import contest_problem_prefixes %}
 
 {% set challenge_style = ChallengeResultStyle.FULL %}
 {% set should_hide_system_test = False %}
@@ -280,7 +281,7 @@
                         </td>
                         {% else %}
                         <td>
-                            <a href="{{ url(f'/contests/{ chal.contest_id }/pro/{ pro.pro_id }/') }}">{{ pro.pro_id }} / {{ pro.name }}</a> (<a href="{{ url(f'/contests/{ chal.contest_id }/chal/?pro_id={ pro.pro_id }') }}">chals</a>)
+                            <a href="{{ url(f'/contests/{ chal.contest_id }/pro/{ pro.pro_id }/') }}">{{ contest_problem_prefixes(contest).get(pro.pro_id, "") }}{{ pro.pro_id }} / {{ pro.name }}</a> (<a href="{{ url(f'/contests/{ chal.contest_id }/chal/?pro_id={ pro.pro_id }') }}">chals</a>)
                         </td>
                         {% end %}
                     </tr>
