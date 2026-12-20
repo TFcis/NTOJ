@@ -396,6 +396,9 @@
                 <i class="bi bi-save"></i> Update Judge Configuration
             </button>
             <div>
+                <a class="btn btn-secondary" href="{{ url(f'/manage/pro/update/?pro_id={ pro.pro_id }') }}">
+                    <i class="bi bi-arrow-left"></i> Back to General Settings
+                </a>
                 <a class="btn btn-secondary" href="{{ url(f'/manage/pro/updatesubtask/?pro_id={ pro.pro_id }') }}">
                     <i class="bi bi-list-check"></i> Edit Subtasks
                 </a>
