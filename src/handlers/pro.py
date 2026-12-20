@@ -8,6 +8,7 @@ from services.judge import JudgeServerClusterService
 from services.pro import ProClassService, ProClassConst, ProConst, ProService, Problem
 from services.rate import RateService
 from services.user import UserService, UserConst, GUEST_ACCOUNT
+from utils.htmlgen import contest_problem_prefixes, problem_display_name
 
 PERMISSION_DENIED_ERROR = ("Eacces", "Permission denied")
 
@@ -481,9 +482,11 @@ class ProHandler(RequestHandler):
                 if err:
                     return self.error(err)
 
+        pro_name = problem_display_name(pro, contest_problem_prefixes(self.contest))
         await self.render(
             "pro",
-            f"{pro_id} - {pro.name}",
+            f"{pro_id} - {pro_name}",
+            pro_name=pro_name,
             pro=pro,
             can_submit=can_submit,
             contest=self.contest,
