@@ -2,8 +2,10 @@ import datetime
 import enum
 from dataclasses import dataclass, field
 import pickle
+from decimal import Decimal
 
 import asyncpg
+from msgpack import packb, unpackb
 
 from services.chal import Compiler, ChalConst
 from services.contest_session import (
@@ -694,6 +696,48 @@ class ContestService:
         )
 
         return None, None
+
+    @staticmethod
+    def _encode_problem_score(value):
+        if isinstance(value, datetime.datetime):
+            return value.timestamp()
+        if isinstance(value, Decimal):
+            return str(value)
+        return value
+
+    async def get_problem_scores(
+        self,
+        contest: Contest,
+        pro_id: int,
+        end_time: datetime.datetime,
+        context: ContestScoreboardContext,
+        cacheable: bool,
+    ) -> dict[int, dict]:
+        cache_name = context.cache_name(contest.contest_id)
+        cached = await self.rs.hget(cache_name, str(pro_id)) if cacheable else None
+        if cached is not None:
+            scores = unpackb(cached, strict_map_key=False)
+            for score in scores.values():
+                if score['timestamp'] is not None:
+                    score['timestamp'] = datetime.datetime.fromtimestamp(score['timestamp'], tz=datetime.UTC)
+                score['score'] = Decimal(score['score'])
+        else:
+            score_type = contest.pro_list[pro_id]["score_type"]
+            if score_type == ProblemScoreType.ICPC:
+                assert contest.contest_mode == ContestMode.ACM
+                getter = self.get_icpc_scores
+            elif score_type == ProblemScoreType.IOI2017:
+                getter = self.get_ioi2017_scores
+            else:
+                assert score_type == ProblemScoreType.IOI2013
+                getter = self.get_ioi2013_scores
+            scores = await getter(contest.contest_id, pro_id, end_time, context)
+            if cacheable:
+                await self.rs.hset(cache_name, str(pro_id), packb(scores, default=self._encode_problem_score))
+
+        if cacheable and contest.configured_session().is_ended():
+            await self.rs.expire(cache_name, time=60 * 60)
+        return scores
 
     async def get_icpc_scores(
         self,

@@ -97,7 +97,7 @@ font-weight: bolder;
     
                         {% if not is_icpc %}
                             {% set state_idx = int(score_map[pro_id]['score'] / 10) %}
-                            {% if score_map[pro_id]['state'] == ChalConst.STATE_AC or state_idx > 10 %}
+                            {% if state_idx > 10 %}
                                 {% set state_idx = 10 %}
                             {% elif state_idx < 0 %}
                                 {% set state_idx = 0 %}

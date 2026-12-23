@@ -1007,6 +1007,44 @@ class FlexibleContestTimeTest(AsyncTest):
         await self._test_icpc_scoreboard()
         await self._test_edit_active_session_limits()
         await self._test_scoring_mode_changes()
+        await self._test_ioi_proset_score()
+
+    async def _test_ioi_proset_score(self):
+        now = datetime.datetime.now(datetime.UTC)
+        start = now - datetime.timedelta(hours=1)
+        config = self._config(
+            'fixed IOI proset score', start.replace(tzinfo=None),
+            (now + datetime.timedelta(hours=1)).replace(tzinfo=None), 3600,
+        )
+        config['contest_time_mode'] = ContestTimeMode.FIXED
+        config['freeze_scoreboard_period'] = 0
+        with AccountContext('admin@test', 'testtest') as admin:
+            contest_id = await self._create_contest(admin, config, acct_ids=(5,), pro_ids=(1,))
+            # Different challenges earn the best score for each of the two subtasks.
+            for offset, rates in ((-1, (50, 50)), (10, (50, 0)), (40, (0, 40))):
+                chal_id = await self._insert_challenge(
+                    contest_id, 1, 5, start + datetime.timedelta(minutes=offset),
+                    ChalConst.STATE_PC, sum(rates),
+                )
+                await ContestService.inst.db.executemany(
+                    """
+                    INSERT INTO subtask_result (chal_id, pro_id, subtask_id, state, rate)
+                    VALUES ($1, 1, $2, $3, $4)
+                    """,
+                    [(chal_id, subtask_id, ChalConst.STATE_PC, rate) for subtask_id, rate in enumerate(rates)],
+                )
+
+            with AccountContext('contest2@test', 'test') as user:
+                for freeze, expected in ((0, 90), (30, 50)):
+                    if freeze:
+                        config['freeze_scoreboard_period'] = freeze
+                        res = admin.post(f'contests/{contest_id}/manage/general', data=config)
+                        self.assertAPIReturnSuccess(res.text)
+                    score = self._scoreboard(user, contest_id)[5]['scores']['1']['score']
+                    self.assertEqual(score, expected)
+                    proset = user.get(f'contests/{contest_id}/proset')
+                    self.assertEqual(proset.status_code, 200)
+                    self.assertRegex(proset.text, rf'<td class="state-{expected // 10} score">\s*{expected}(?:\.0+)?\s*</td>')
 
     async def _test_scoring_mode_changes(self):
         now = datetime.datetime.now()
@@ -1639,6 +1677,9 @@ class FlexibleContestTimeTest(AsyncTest):
             scores = self._scoreboard(user_session, contest_id)
             self.assertEqual(scores[5]['total_score'], 50)
             self.assertEqual(scores[5]['scores']['9']['timestamp'], '5:00')
+            proset = user_session.get(f'contests/{contest_id}/proset')
+            self.assertEqual(proset.status_code, 200)
+            self.assertRegex(proset.text, r'<td class="state-5 score">\s*50(?:\.0+)?\s*</td>')
             self.assertEqual(scores[6]['total_score'], 70)
             self.assertEqual(scores[6]['scores']['9']['timestamp'], '2:00')
             self.assertEqual(scores[7]['total_score'], 0)

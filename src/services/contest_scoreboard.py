@@ -3,8 +3,50 @@ import json
 from dataclasses import dataclass
 
 from services.chal import ChalConst
-from services.contest_session import ContestSessionType
-from services.contests import UserStatus
+from services.contest_access import ContestAccess
+from services.contest_session import ContestScoreboardContext, ContestSessionType
+from services.contests import ContestTimeMode, UserStatus
+
+
+def scoreboard_window(
+    access: ContestAccess, display_time: datetime.datetime | None = None
+) -> tuple[datetime.datetime, ContestScoreboardContext, bool]:
+    """Resolve the score cutoff, session context and cache eligibility."""
+    contest = access.contest
+    session = access.session
+    now = access.resolved_at
+    if display_time is not None and display_time.tzinfo is None:
+        display_time = display_time.replace(tzinfo=datetime.UTC)
+    end_time = display_time if display_time is not None else contest.contest_end
+    cacheable = display_time is None
+
+    if (
+        contest.contest_time_mode is ContestTimeMode.FIXED
+        and contest.freeze_scoreboard_period
+        and session.is_running(now)
+        and not access.is_admin
+    ):
+        freeze_time = session.start_time + datetime.timedelta(
+            minutes=contest.freeze_scoreboard_period
+        )
+        end_time = min(display_time if display_time is not None else now, freeze_time)
+        cacheable = False
+
+    visible_elapsed = None
+    if (
+        contest.contest_time_mode is ContestTimeMode.FLEXIBLE
+        and access.is_participant
+        and not access.is_admin
+        and not contest.configured_session().is_ended(now)
+    ):
+        end_time = min(end_time, now)
+        visible_elapsed = max(
+            min(end_time, session.end_time) - session.start_time,
+            datetime.timedelta(),
+        )
+        cacheable = False
+
+    return end_time, ContestScoreboardContext.official(visible_elapsed), cacheable
 
 
 @dataclass(frozen=True, slots=True)
