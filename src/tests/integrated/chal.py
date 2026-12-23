@@ -206,7 +206,7 @@ class ChalListTest(AsyncTest):
                 data = json.loads(msg)
                 if data.get('type') == 'challiststatesub':
                     msg_data = json.loads(data['data'])
-                    self.assertEqual(int(msg_data['chal_id']), 2)
+                    self.assertIn(int(msg_data['chal_id']), (1, 2))
 
             ws2 = await websocket_connect('ws://localhost:5501/be/ws',
                                           on_message_callback=_message2)
@@ -280,38 +280,55 @@ class ChalListTest(AsyncTest):
             self.assertEqual(chal.total_result.message_type, MessageType.TEXT)
             self.assertTrue(len(chal.total_result.message) > 0)
 
-            # Admin (owner) should receive full CE messages via WS for chal 4
+            # Subscribe after judging has already finished and read the stored CE.
             cookie_value = admin_session.cookies.get('id')
             headers = {"Cookie": f"id={cookie_value}"}
-            got_message = False
-            # Read messages and assert owner (admin) receives non-empty messages
-            def _message2(msg):
-                nonlocal got_message
-                if msg is None:
-                    return
-                data = json.loads(msg)
-                if data.get('type') != 'chalstatesub':
-                    return
-                payload = json.loads(data['data'])
-                if 'total_result' in payload:
-                    tr = payload['total_result']
-                    self.assertGreater(len(tr.get('ce_message', '')), 0)
-                    self.assertNotEqual(tr.get('message_type'), MessageType.NONE.value)
-                    got_message = True
-                    return
-
-            ws_admin = await websocket_connect(HTTPRequest('ws://localhost:5501/be/ws', headers=headers), on_message_callback=_message2)
+            ws_admin = await websocket_connect(HTTPRequest('ws://localhost:5501/be/ws', headers=headers))
             await ws_admin.write_message(json.dumps({'type': 'register', 'data': 'chalstatesub'}))
             await ws_admin.write_message(json.dumps({'type': 'chalstatesub_init', 'data': '4'}))
+            message = json.loads(await asyncio.wait_for(ws_admin.read_message(), timeout=5))
+            self.assertEqual(message['type'], 'chalstatesub')
+            snapshot = json.loads(message['data'])
+            self.assertEqual(snapshot['chal_id'], 4)
+            self.assertEqual(snapshot['total_result']['status'], ChalConst.STATE_CE)
+            self.assertEqual(snapshot['total_result']['message'], chal.total_result.message)
+            self.assertEqual(snapshot['total_result']['message_type'], MessageType.TEXT)
 
-            def callback3():
+            def rejudge():
                 res = admin_session.post('submit', data={'reqtype': 'rechal', 'chal_id': 4})
                 self.assertAPIReturnValue(res.text, ('S', 4))
 
-            await self.wait_for_judge_finish(callback3)
-            await asyncio.sleep(5) # HACK: workaround to ensure message is processed
+            await self.wait_for_judge_finish(rejudge)
+            message = json.loads(await asyncio.wait_for(ws_admin.read_message(), timeout=5))
             ws_admin.close()
-            self.assertTrue(got_message)
+            self.assertEqual(message['type'], 'chalstatesub')
+            self.assertEqual(json.loads(message['data'])['total_result']['status'], ChalConst.STATE_CE)
+
+            ws_list = await websocket_connect(HTTPRequest('ws://localhost:5501/be/ws', headers=headers))
+            await ws_list.write_message(json.dumps({'type': 'register', 'data': 'challiststatesub'}))
+            await ws_list.write_message(json.dumps({
+                'type': 'challiststatesub_init',
+                'data': json.dumps({'chal_ids': [4]}),
+            }))
+            message = json.loads(await asyncio.wait_for(ws_list.read_message(), timeout=5))
+            ws_list.close()
+            self.assertEqual(message['type'], 'challiststatesub')
+            snapshot = json.loads(message['data'])
+            self.assertEqual(snapshot['chal_id'], 4)
+            self.assertEqual(snapshot['state'], ChalConst.STATE_CE)
+
+            with AccountContext('test1@test', 'test') as viewer:
+                viewer_headers = {"Cookie": f"id={viewer.cookies.get('id')}"}
+                ws_viewer = await websocket_connect(HTTPRequest('ws://localhost:5501/be/ws', headers=viewer_headers))
+                await ws_viewer.write_message(json.dumps({'type': 'register', 'data': 'chalstatesub'}))
+                await ws_viewer.write_message(json.dumps({'type': 'chalstatesub_init', 'data': '4'}))
+                message = json.loads(await asyncio.wait_for(ws_viewer.read_message(), timeout=5))
+                ws_viewer.close()
+                self.assertEqual(message['type'], 'chalstatesub')
+                result = json.loads(message['data'])['total_result']
+                self.assertEqual(result['status'], ChalConst.STATE_CE)
+                self.assertEqual(result['message'], '')
+                self.assertEqual(result['message_type'], MessageType.NONE)
 
             flt = ChalSearchingParamBuilder().build()
             err, challist = await ChalService.inst.list_chal(0, 20, flt)

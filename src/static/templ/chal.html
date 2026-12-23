@@ -59,7 +59,8 @@
 
     var subtask_table = document.getElementById("subtasks");
     function update_subtask_result(idx, time, memory, state, rate) {
-        let tr = subtask_table.querySelector(`tr#subtask${idx}`);
+        let tr = subtask_table?.querySelector(`tr#subtask${idx}`);
+        if (!tr) return;
 
         let state_element = tr.querySelector('td.state');
         state_element.className = `state state-${state} state-text-${state}`;
@@ -70,7 +71,8 @@
 
     var testdata_table = document.getElementById("testdatas");
     function update_testdata_result(idx, time, memory, state, message, message_type) {
-        let tr = testdata_table.querySelector(`tr#testdata${idx}`);
+        let tr = testdata_table?.querySelector(`tr#testdata${idx}`);
+        if (!tr) return;
         let message_tr = testdata_table.querySelector(`tr#challengeTestdataResultMessage${idx}`);
 
         let state_element = tr.querySelector('td.state');
@@ -126,12 +128,12 @@
         if (result.total_result != undefined) {
             // Summary update - contains total_result, subtask_results, testdata_results
             let total_result = result.total_result;
-            let message = "";
+            let message = total_result.message ?? "";
             let state = total_result.status;
             if (state === {{ ChalConst.STATE_CE }} || state === {{ ChalConst.STATE_CLE }}) {
-                message = total_result.ce_message;
+                message = total_result.ce_message ?? message;
             } else if (state === {{ ChalConst.STATE_JE }} || state === {{ ChalConst.STATE_ERR }}) {
-                message = total_result.ie_message;
+                message = total_result.ie_message ?? message;
             }
             update_total_result(total_result.time, total_result.memory, total_result.status, total_result.score, message, total_result.message_type);
 
@@ -165,13 +167,7 @@
         const chal_id = "{{ chal.chal_id }}";
         const contest_id = "{{ chal.contest_id }}";
 
-        index.register_ws_callback('chalstatesub', function(data) {
-            var chal_state_data = JSON.parse(data);
-            update_state_data(chal_state_data);
-        });
-
-        // Initialize with chal_id
-        index.ws_send('chalstatesub_init', chal_id);
+        index.subscribe_ws('chalstatesub', data => update_state_data(JSON.parse(data)), chal_id);
 
         {% if rechal == True %}
         $('#rechal').on('click', function(e) {
@@ -254,7 +250,7 @@
     }
 
     function destroy() {
-        index.ws_send('unregister', 'chalstatesub');
+        index.unsubscribe_ws('chalstatesub');
     }
 </script>
 

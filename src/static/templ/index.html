@@ -52,7 +52,7 @@
       var on = false;
 
       // Register bulletin update callback
-      index.register_ws_callback('bulletinsub', function(data) {
+      index.subscribe_ws('bulletinsub', function(data) {
         inform_count += 1;
         j_index.find('a.message').text('NEW Bulletin *' + inform_count);
         j_index.find('a.message').show();
@@ -135,17 +135,15 @@
         {% if contest_access.is_admin %}
           // Subscribe to admin-only new-question notifications using unified WS API
           let contest_ask_cnt = parseInt("{{ contest_ask_cnt }}");
-          index.register_ws_callback('contestnewquessub', function(data) {
+          index.subscribe_ws('contestnewquessub', function(data) {
             // data is a plain string with contest_id; just increment the counter
             contest_ask_cnt += 1;
             $("#notifyRedDot").text(contest_ask_cnt);
             $("#notifyRedDot").show();
-          });
-          // Initialize channel with contest id
-          index.ws_send('contestnewquessub_init', "{{ contest.contest_id }}");
+          }, "{{ contest.contest_id }}");
         {% elif contest_session.is_started() %}
             let contest_notification_cnt = parseInt("{{ contest_notification_cnt }}");
-            index.register_ws_callback('contestnewqasub', function(data) {
+            index.subscribe_ws('contestnewqasub', function(data) {
               // server publishes JSON string for contestnewqasub; parse it
               try {
                 let e = JSON.parse(data);
@@ -159,9 +157,7 @@
               } catch (err) {
                 console.warn('malformed contestnewqasub payload', data);
               }
-            });
-            // Initialize channel with contest id
-            index.ws_send('contestnewqasub_init', JSON.stringify({
+            }, JSON.stringify({
               contest_id: "{{ contest.contest_id }}",
             }));
         {% end %}

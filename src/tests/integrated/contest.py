@@ -1652,12 +1652,10 @@ class FlexibleContestTimeTest(AsyncTest):
                 },
             }))
 
-            message = json.loads(await asyncio.wait_for(
-                ws.read_message(),
-                timeout=15,
-            ))
-            self.assertEqual(message['type'], 'contestnewchalsub')
-            self.assertEqual(int(message['data']), contest_id)
+            for timeout in (3, 15):
+                message = json.loads(await asyncio.wait_for(ws.read_message(), timeout=timeout))
+                self.assertEqual(message['type'], 'contestnewchalsub')
+                self.assertEqual(int(message['data']), contest_id)
             scores = self._scoreboard(live_session, contest_id)
             self.assertEqual(scores[5]['total_score'], 50)
             ws.close()

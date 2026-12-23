@@ -169,6 +169,8 @@ class TestContestScoreboardCallback(unittest.IsolatedAsyncioTestCase):
         first_elapsed = datetime.timedelta(milliseconds=20)
         self.reveal_service.get_next_elapsed.side_effect = [first_elapsed, None]
         await self.init_scoreboard()
+        self.conn.write_message.assert_awaited_once()
+        self.conn.write_message.reset_mock()
 
         await asyncio.sleep(0.05)
 
@@ -194,6 +196,7 @@ class TestContestScoreboardCallback(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIsNone(await self.callback.message(self.conn, update.dumps()))
         self.assertFalse(self.callback.conn_state[self.conn].forward_updates)
+        self.conn.write_message.assert_not_awaited()
 
     async def test_admin_and_challenge_list_keep_immediate_updates(self):
         admin_conn = DummyConnection(acct_id=1)
