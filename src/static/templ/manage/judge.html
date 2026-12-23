@@ -5,14 +5,14 @@
     var j_form = $('#form');
 
     function init() {
-        index.register_ws_callback('judgechalcnt_sub', function(data) {
+        index.subscribe_ws('judgechalcnt_sub', function(data) {
             let res = JSON.parse(data);
             $(`#${res.judge_id}`).text(res.chal_cnt);
         });
     }
 
     function destroy() {
-        index.ws_send('unregister', 'judgechalcnt_sub');
+        index.unsubscribe_ws('judgechalcnt_sub');
     }
 
     function connect_sever(idx) {

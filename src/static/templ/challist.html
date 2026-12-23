@@ -93,76 +93,28 @@ input {
             index.reload();
         });
 
-        (() => {
-            chalsub_count = 0;
+        chalsub_count = 0;
+        function show_new_challenge() {
+            chalsub_count += 1;
+            j_chalsub.find('a').text(chalsub_count + ' new challenges');
+            j_chalsub.show();
+            document.title = `(${ chalsub_count > 9 ? '9+' : chalsub_count }) ${ title }`;
+        }
+        {% if contest %}
+            index.subscribe_ws('contestnewchalsub', show_new_challenge, '{{ contest.contest_id }}');
+        {% else %}
+            index.subscribe_ws('challist_sub', show_new_challenge);
+        {% end %}
 
-            {% if contest %}
-                // Contest scoreboard uses different channel
-                index.register_ws_callback('contestnewchalsub', function(data) {
-                    chalsub_count += 1;
-                    j_chalsub.find('a').text(chalsub_count + ' new challenges');
-                    j_chalsub.show();
-
-                    document.title = `(${ chalsub_count > 9 ? '9+' : chalsub_count }) ${ title }`;
-                });
-                // Send contest_id after registration (for backward compatibility with old handler)
-                if (index.ws && index.ws.readyState === WebSocket.OPEN) {
-                    index.ws_send('contestnewchalsub_init', '{{ contest.contest_id }}');
-                }
-            {% else %}
-                // Normal challenge list
-                index.register_ws_callback('challist_sub', function(data) {
-                    chalsub_count += 1;
-                    j_chalsub.find('a').text(chalsub_count + ' new challenges');
-                    j_chalsub.show();
-
-                    document.title = `(${ chalsub_count > 9 ? '9+' : chalsub_count }) ${ title }`;
-                });
-            {% end %}
-        })();
-
-        (() => {
-            let update_state = ({chal_id, state, time, memory, rate}) => {
-                let tr = document.querySelector(`#chal${chal_id}`);
-                tr.querySelector('#time').innerText = parseInt(time);
-                tr.querySelector('#memory').innerText = Math.round(memory);
-                tr.querySelector('#score').innerText = rate;
-
-                let state_el = tr.querySelector('td.state');
-                state_el.className = `state state-${state} state-text-${state}`;
-            };
-
-            // Register callback for challenge state updates
-            index.register_ws_callback('challiststatesub', function(data) {
-                update_state(JSON.parse(data));
-            });
-
-            // Send initial subscription data after WebSocket is ready
-            let send_subscription = () => {
-                let chal_ids = [
-                    {% for chal in challist %}
-                        {{ chal.chal_id }},
-                    {% end %}
-                ];
-                index.ws_send('challiststatesub_init', JSON.stringify({
-                    chal_ids: chal_ids,
-                }));
-            };
-
-            // If WebSocket is already open, send immediately
-            if (index.ws && index.ws.readyState === WebSocket.OPEN) {
-                send_subscription();
-            } else {
-                // Otherwise, wait for onopen
-                if (index.ws) {
-                    let original_onopen = index.ws.onopen;
-                    index.ws.onopen = function(e) {
-                        if (original_onopen) original_onopen(e);
-                        send_subscription();
-                    };
-                }
-            }
-        })();
+        index.subscribe_ws('challiststatesub', function(data) {
+            const {chal_id, state, time, memory, rate} = JSON.parse(data);
+            const row = document.querySelector(`#chal${chal_id}`);
+            if (!row) return;
+            row.querySelector('#time').innerText = parseInt(time);
+            row.querySelector('#memory').innerText = Math.round(memory);
+            row.querySelector('#score').innerText = rate;
+            row.querySelector('td.state').className = `state state-${state} state-text-${state}`;
+        }, JSON.stringify({chal_ids: {{ [chal.chal_id for chal in challist] }}}));
 
         {% if (flt.state == ChalConst.STATE_NOTSTARTED or flt.state == ChalConst.STATE_JUDGE) and isadmin and challist %}
             let chal_ids = [
@@ -190,14 +142,12 @@ input {
 
     function destroy() {
         // Unregister callbacks when leaving page
-        if (index.ws && index.ws.readyState === WebSocket.OPEN) {
-            {% if contest %}
-                index.ws_send('unregister', 'contestnewchalsub');
-            {% else %}
-                index.ws_send('unregister', 'challist_sub');
-            {% end %}
-            index.ws_send('unregister', 'challiststatesub');
-        }
+        {% if contest %}
+            index.unsubscribe_ws('contestnewchalsub');
+        {% else %}
+            index.unsubscribe_ws('challist_sub');
+        {% end %}
+        index.unsubscribe_ws('challiststatesub');
     }
 </script>
 

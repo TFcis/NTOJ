@@ -218,6 +218,8 @@ class ContestScoreboardCallback:
                 state.is_scoreboard = purpose == "scoreboard"
                 if state.is_scoreboard:
                     await self._configure_scoreboard(conn, state)
+                    if state.forward_updates:
+                        await self._send_refresh(conn, contest_id)
                 return True
             except Exception:
                 return True

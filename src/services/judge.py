@@ -223,13 +223,13 @@ class JudgeServerService:
             pro_id = self.chal_map[chal_id]['pro_id']
             contest_id = self.chal_map[chal_id]['contest_id']
             if contest_id != 0:
+                await self.rs.hdel(f'contest_{contest_id}_scores', str(pro_id))
                 scoreboard_update = await ContestScoreboardRevealService(
                     ChalService.inst.db
                 ).build_update(contest_id, chal_id)
                 await self.rs.publish(
                     'contestnewchalsub', scoreboard_update.dumps()
                 )
-                await self.rs.hdel(f'contest_{contest_id}_scores', str(pro_id))
 
             # NOTE: Recalculate problem rate
             await RateService.inst.refresh_pro_ac_rate(pro_id, contest_id)

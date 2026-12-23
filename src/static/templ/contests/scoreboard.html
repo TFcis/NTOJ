@@ -69,6 +69,7 @@ font-weight: bolder;
     var timer_id = 0;
     var is_in_specific_timestamp = false;
     var scoreboard_reference_time = null;
+    var scoreboard_request_id = 0;
 
     /**
      * @argument secs { number }
@@ -202,14 +203,12 @@ font-weight: bolder;
             update_scoreboard(timestamp);
         });
 
-        index.register_ws_callback('contestnewchalsub', function(data) {
+        index.subscribe_ws('contestnewchalsub', function(data) {
             if (data == contest_id) {
+                $("#connectIndicator").removeClass('bg-danger').addClass('bg-success').text("Online");
                 refresh_scoreboard(-1);
             }
-        });
-
-        // Initialize with contest_id and setup connection indicator
-        index.ws_send('contestnewchalsub_init', {
+        }, {
             contest_id: contest_id,
             purpose: 'scoreboard',
         });
@@ -278,19 +277,21 @@ font-weight: bolder;
     }
 
     function destroy() {
-        index.ws_send('unregister', 'contestnewchalsub');
+        index.unsubscribe_ws('contestnewchalsub');
     }
 
     /**
      * @argument timestamp { number|string }
      */
     function update_scoreboard(timestamp) {
+        const request_id = ++scoreboard_request_id;
         let param = {};
         if (timestamp != -1) {
             param.display_time = timestamp;
         }
 
         $.post(post_url, param, res => {
+            if (request_id !== scoreboard_request_id) return;
             res = JSON.parse(res);
             if (res.status == 'Eacces') {
                 $("#scoreboard").html("No Scoreboard");
