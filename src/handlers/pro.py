@@ -15,6 +15,10 @@ PERMISSION_DENIED_ERROR = ("Eacces", "Permission denied")
 pro_dispatcher = ActionDispatcher()
 
 
+def _pdf_version(file_stat: os.stat_result) -> str:
+    return f"{file_stat.st_mtime_ns:x}-{file_stat.st_ctime_ns:x}-{file_stat.st_size:x}"
+
+
 class ProsetHandler(RequestHandler):
     @reqenv
     async def get(self):
@@ -388,12 +392,7 @@ class ProStaticHandler(RequestHandler, tornado.web.StaticFileHandler):
             self.finish(err[1])
             return
 
-        if path.endswith("pdf"):
-            self.set_header("Pragma", "public")
-            self.set_header("Expires", "0")
-            self.set_header(
-                "Cache-Control", "must-revalidate, post-check=0, pre-check=0"
-            )
+        if path.lower().endswith(".pdf"):
             self.set_header("Content-Type", "application/pdf")
 
             download = self.get_argument("download", default=None)
@@ -410,6 +409,23 @@ class ProStaticHandler(RequestHandler, tornado.web.StaticFileHandler):
             return
 
         await super().get(f"{pro_id}/http/{path}")
+
+    def set_extra_headers(self, path):
+        if path.lower().endswith(".pdf"):
+            self.set_header("Cache-Control", "private, no-cache")
+            self.clear_header("Expires")
+
+    def compute_etag(self):
+        if self.path.lower().endswith(".pdf"):
+            # Tornado's default ETag is cached by path, but statements can be overwritten.
+            return f'"{_pdf_version(self._stat())}"'
+        return super().compute_etag()
+
+    def should_return_304(self):
+        if self.path.lower().endswith(".pdf"):
+            # Last-Modified has second precision and misses rapid replacements.
+            return self.check_etag_header()
+        return super().should_return_304()
 
     def _is_file_access_safe(self, basedir, filename):
         absolute_basepath = os.path.abspath(basedir)
@@ -483,10 +499,15 @@ class ProHandler(RequestHandler):
                     return self.error(err)
 
         pro_name = problem_display_name(pro, contest_problem_prefixes(self.contest))
+        try:
+            pdf_version = _pdf_version(os.stat(f"problem/{pro_id}/http/cont.pdf"))
+        except OSError:
+            pdf_version = ""
         await self.render(
             "pro",
             f"{pro_id} - {pro_name}",
             pro_name=pro_name,
+            pdf_version=pdf_version,
             pro=pro,
             can_submit=can_submit,
             contest=self.contest,

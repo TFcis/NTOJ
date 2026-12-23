@@ -20,10 +20,10 @@ a {
     var pdf_url = '';
     var html_url = '';
     {% if contest %}
-        pdf_url = `{{ url(f'/contests/{ contest.contest_id }/pro/{ pro.pro_id }/cont.pdf') }}`;
+        pdf_url = `{{ url(f'/contests/{ contest.contest_id }/pro/{ pro.pro_id }/cont.pdf') }}?rev={{ pdf_version }}`;
         html_url = `{{ url(f'/contests/{ contest.contest_id }/pro/{ pro.pro_id }/cont.html') }}`
     {% else %}
-        pdf_url = `{{ url(f'/pro/{ pro.pro_id }/cont.pdf') }}`;
+        pdf_url = `{{ url(f'/pro/{ pro.pro_id }/cont.pdf') }}?rev={{ pdf_version }}`;
         html_url = `{{ url(f'/pro/{ pro.pro_id }/cont.html') }}`;
     {% end %}
 
@@ -68,7 +68,7 @@ a {
         });
 
         $("#pdfbtn").on('click', function(event) {
-            let url = `${pdf_url}?download=1`;
+            let url = `${pdf_url}&download=1`;
             let downloadLink = document.createElement("a");
 
             downloadLink.href = url;
