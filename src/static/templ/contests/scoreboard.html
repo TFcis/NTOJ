@@ -203,9 +203,18 @@ font-weight: bolder;
             update_scoreboard(timestamp);
         });
 
+        function update_connection_indicator(online) {
+            $("#connectIndicator")
+                .toggleClass('bg-danger', !online).toggleClass('bg-success', online)
+                .text(online ? "Online" : "Offline");
+        }
+        $(document).on('wsconnectionchange.scoreboard', event => {
+            update_connection_indicator(event.originalEvent.detail);
+        });
+        update_connection_indicator(index.ws?.readyState === WebSocket.OPEN);
+
         index.subscribe_ws('contestnewchalsub', function(data) {
             if (data == contest_id) {
-                $("#connectIndicator").removeClass('bg-danger').addClass('bg-success').text("Online");
                 refresh_scoreboard(-1);
             }
         }, {
@@ -228,14 +237,6 @@ font-weight: bolder;
             }
         });
         {% end %}
-
-        // Update connection indicator when WebSocket opens
-        if (index.ws && index.ws.readyState === WebSocket.OPEN) {
-            let indicator = $("#connectIndicator");
-            indicator.removeClass('bg-danger');
-            indicator.addClass('bg-success');
-            indicator.text("Online");
-        }
 
         let cur_date = new Date();
         slider.attr('max', contest_length);
@@ -277,6 +278,7 @@ font-weight: bolder;
     }
 
     function destroy() {
+        $(document).off('wsconnectionchange.scoreboard');
         index.unsubscribe_ws('contestnewchalsub');
     }
 
