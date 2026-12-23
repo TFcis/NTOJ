@@ -32,12 +32,15 @@ var index = new function() {
     that.base_url = null;
     that.prev_url = null;
 
-    /**
-     * @var {WebSocket|null} that.ws - current WebSocket connection, null if none, if contest_id set, it will connect to contest ws, otherwise normal ws
-     */
     that.ws = null;
 
     const ws_subscriptions = new Map();
+    const ws_connect_timeout = 10000;
+    const ws_heartbeat_timeout = 65000;
+    let ws_reconnect_timer;
+    let ws_health_timer;
+    let ws_retry_delay = 1000;
+    let ws_session_ended = false;
 
     /*
         Reload new page
@@ -313,7 +316,12 @@ var index = new function() {
             });
         });
 
-        that.ws = connect_websocket();
+        document.addEventListener('visibilitychange', resume_websocket);
+        window.addEventListener('online', resume_websocket);
+        window.addEventListener('offline', disconnect_websocket);
+        window.addEventListener('pagehide', disconnect_websocket);
+        window.addEventListener('pageshow', resume_websocket);
+        resume_websocket();
 
         if (acct_id != '0') {
             that.acct_id = parseInt(acct_id);
@@ -536,17 +544,78 @@ var index = new function() {
         }
     }
 
+    function ws_can_connect() {
+        return navigator.onLine && !document.hidden && !ws_session_ended;
+    }
+
+    function set_ws_status(online) {
+        document.dispatchEvent(new CustomEvent('wsconnectionchange', {detail: online}));
+    }
+
+    function reconnect_websocket() {
+        if (ws_reconnect_timer !== undefined || !ws_can_connect()) return;
+        ws_reconnect_timer = setTimeout(() => {
+            ws_reconnect_timer = undefined;
+            resume_websocket();
+        }, ws_retry_delay + Math.random() * 500);
+        ws_retry_delay = Math.min(ws_retry_delay * 2, 30000);
+    }
+
+    function disconnect_websocket() {
+        clearTimeout(ws_reconnect_timer);
+        ws_reconnect_timer = undefined;
+        clearTimeout(ws_health_timer);
+        const ws = that.ws;
+        that.ws = null;
+        if (ws) {
+            ws.close();
+            set_ws_status(false);
+        }
+    }
+
+    function watch_websocket(ws, timeout) {
+        clearTimeout(ws_health_timer);
+        ws_health_timer = setTimeout(() => {
+            if (that.ws !== ws) return;
+            disconnect_websocket();
+            reconnect_websocket();
+        }, timeout);
+    }
+
+    function resume_websocket() {
+        if (!ws_can_connect()) return;
+        clearTimeout(ws_reconnect_timer);
+        ws_reconnect_timer = undefined;
+
+        const ws = that.ws;
+        if (ws?.readyState === WebSocket.OPEN) {
+            // A suspended tab can still report OPEN after losing the connection.
+            watch_websocket(ws, ws_connect_timeout);
+            send_ws_message(ws, 'ping', '');
+        } else if (ws?.readyState !== WebSocket.CONNECTING) {
+            connect_websocket();
+        }
+    }
+
     function connect_websocket() {
         const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
         const ws = new WebSocket(`${protocol}//${location.host}${that.base_url}/be/ws`);
+        that.ws = ws;
+        watch_websocket(ws, ws_connect_timeout);
 
         ws.onopen = function() {
+            if (that.ws !== ws) return;
+            ws_retry_delay = 1000;
+            watch_websocket(ws, ws_heartbeat_timeout);
             for (const [channel, subscription] of ws_subscriptions) {
                 start_ws_subscription(ws, channel, subscription);
             }
+            set_ws_status(true);
         };
 
         ws.onmessage = function(event) {
+            if (that.ws !== ws) return;
+            watch_websocket(ws, ws_heartbeat_timeout);
             const {type, data} = JSON.parse(event.data);
             if (type === 'ping') {
                 send_ws_message(ws, 'pong', '');
@@ -559,7 +628,15 @@ var index = new function() {
             console.error('WebSocket error:', error);
         };
 
-        return ws;
+        ws.onclose = function(event) {
+            if (that.ws !== ws) return;
+            that.ws = null;
+            clearTimeout(ws_health_timer);
+            // Code 4000 means the server has revoked the login session.
+            ws_session_ended = event.code === 4000;
+            set_ws_status(false);
+            reconnect_websocket();
+        };
     }
 
     that.subscribe_ws = function(channel, callback, initData) {

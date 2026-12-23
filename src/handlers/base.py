@@ -516,6 +516,7 @@ class UnifiedWebSocketHandler(tornado.websocket.WebSocketHandler):
         Message format: {"type": "...", "data": "..."}
 
         Supported message types:
+        - ping: Check whether the server is reachable after the tab resumes
         - pong: Response to ping (health check)
         - register: Subscribe to a message type
         - unregister: Unsubscribe from a message type
@@ -529,8 +530,10 @@ class UnifiedWebSocketHandler(tornado.websocket.WebSocketHandler):
             msg_type = msg.get("type")
             msg_data = msg.get("data")
 
-            if msg_type == "pong":
+            if msg_type in ("ping", "pong"):
                 self.last_pong = tornado.ioloop.IOLoop.current().time()
+                if msg_type == "ping":
+                    await self.write_message(json.dumps({"type": "pong", "data": ""}))
                 return
 
 

@@ -284,6 +284,11 @@ class ChalListTest(AsyncTest):
             cookie_value = admin_session.cookies.get('id')
             headers = {"Cookie": f"id={cookie_value}"}
             ws_admin = await websocket_connect(HTTPRequest('ws://localhost:5501/be/ws', headers=headers))
+            await ws_admin.write_message(json.dumps({'type': 'ping', 'data': ''}))
+            self.assertEqual(
+                json.loads(await asyncio.wait_for(ws_admin.read_message(), timeout=5)),
+                {'type': 'pong', 'data': ''},
+            )
             await ws_admin.write_message(json.dumps({'type': 'register', 'data': 'chalstatesub'}))
             await ws_admin.write_message(json.dumps({'type': 'chalstatesub_init', 'data': '4'}))
             message = json.loads(await asyncio.wait_for(ws_admin.read_message(), timeout=5))
