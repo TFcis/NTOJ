@@ -249,13 +249,15 @@ async def emit_program_chal(
                     for subtask_id, subtask_config in system_test_subtasks.items():
                         await ChalService.inst.update_subtask_result(
                             chal_id,
-                            SubtaskResult(subtask_id, ChalConst.STATE_SKIPPED, 0, 0, decimal.Decimal())
+                            SubtaskResult(subtask_id, ChalConst.STATE_SKIPPED, 0, 0, decimal.Decimal()),
+                            con=con,
                         )
                         # Mark all testdatas in this system-test subtask as SKIPPED
                         for testdata in subtask_config.testdatas:
                             await ChalService.inst.update_testdata_result(
                                 chal_id,
-                                TestdataResult(testdata.testdata_id, ChalConst.STATE_SKIPPED, 0, 0, "", MessageType.NONE)
+                                TestdataResult(testdata.testdata_id, ChalConst.STATE_SKIPPED, 0, 0, "", MessageType.NONE),
+                                con=con,
                             )
 
                     # Process pretest subtasks (non-system-test subtasks)
@@ -268,14 +270,14 @@ async def emit_program_chal(
                                 # Mark individual system-test testdata as SKIPPED
                                 await ChalService.inst.update_testdata_result(
                                     chal_id,
-                                    TestdataResult(testdata.testdata_id, ChalConst.STATE_SKIPPED, 0, 0, "", MessageType.NONE)
+                                    TestdataResult(testdata.testdata_id, ChalConst.STATE_SKIPPED, 0, 0, "", MessageType.NONE),
+                                    con=con,
                                 )
                             else:
                                 pretest_testdatas.append(testdata.testdata_id)
 
                         # Only include subtask if it has at least one pretest testdata
                         if pretest_testdatas:
-                            need_judge_testdatas.update(pretest_testdatas)
                             subtasks.append({
                                 "id": subtask_id,
                                 "score": subtask_config.rate,
@@ -286,43 +288,40 @@ async def emit_program_chal(
                             # Subtask has no pretest testdatas, mark as SKIPPED
                             await ChalService.inst.update_subtask_result(
                                 chal_id,
-                                SubtaskResult(subtask_id, ChalConst.STATE_SKIPPED, 0, 0, decimal.Decimal())
+                                SubtaskResult(subtask_id, ChalConst.STATE_SKIPPED, 0, 0, decimal.Decimal()),
+                                con=con,
                             )
 
-                        run_subtasks = {subtask['id'] for subtask in subtasks}
-                        while True:
-                            newly_invalid = [
-                                subtask
-                                for subtask in subtasks
-                                if subtask['id'] in run_subtasks
-                                and any(
-                                    dep not in run_subtasks
-                                    for dep in subtask['dependency_subtasks']
-                                )
-                            ]
-                            if not newly_invalid:
-                                break
-
-                            for subtask in newly_invalid:
-                                subtask_id = subtask['id']
-                                run_subtasks.remove(subtask_id)
-                                need_judge_testdatas.difference_update(subtask['testdatas'])
-                                await ChalService.inst.update_subtask_result(
-                                    chal_id,
-                                    SubtaskResult(subtask['id'], ChalConst.STATE_JE, 0, 0, decimal.Decimal())
-                                )
-                                for testdata_id in subtask['testdatas']:
-                                    await ChalService.inst.update_testdata_result(
-                                        chal_id,
-                                        TestdataResult(testdata_id, ChalConst.STATE_SKIPPED, 0, 0, "", MessageType.NONE)
-                                    )
-
-                        subtasks = [
+                    run_subtasks = {subtask['id'] for subtask in subtasks}
+                    while True:
+                        newly_invalid = [
                             subtask
                             for subtask in subtasks
                             if subtask['id'] in run_subtasks
+                            and any(
+                                dep not in run_subtasks
+                                for dep in subtask['dependency_subtasks']
+                            )
                         ]
+                        if not newly_invalid:
+                            break
 
+                        for subtask in newly_invalid:
+                            run_subtasks.remove(subtask['id'])
+                            await ChalService.inst.update_subtask_result(
+                                chal_id,
+                                SubtaskResult(subtask['id'], ChalConst.STATE_JE, 0, 0, decimal.Decimal()),
+                                con=con,
+                            )
+                            for testdata_id in subtask['testdatas']:
+                                await ChalService.inst.update_testdata_result(
+                                    chal_id,
+                                    TestdataResult(testdata_id, ChalConst.STATE_SKIPPED, 0, 0, "", MessageType.NONE),
+                                    con=con,
+                                )
+
+                    subtasks = [subtask for subtask in subtasks if subtask['id'] in run_subtasks]
+                    need_judge_testdatas = {testdata_id for subtask in subtasks for testdata_id in subtask['testdatas']}
 
                 await con.execute('UPDATE testdata_result SET state = $1 WHERE chal_id = $2 AND id = ANY($3);',
                                 ChalConst.STATE_JUDGE, chal_id, list(need_judge_testdatas))

@@ -115,7 +115,7 @@ class RankService:
                 f'''
                 WITH accepted_tests_per_user AS (
                     SELECT DISTINCT
-                        c.acct_id, t.pro_id, t.subtask_id, t.rate
+                        c.acct_id, t.pro_id, t.subtask_id, MAX(t.rate) AS rate
                     FROM
                         "subtask_result" t
                     INNER JOIN problem p
@@ -125,6 +125,7 @@ class RankService:
                     WHERE
                         p.status = {ProConst.STATUS_ONLINE}
                         AND t.state <= {ChalConst.STATE_PC}
+                    GROUP BY c.acct_id, t.pro_id, t.subtask_id
                 ), user_total_rate AS (
                     SELECT
                         acct_id, SUM(accepted_tests_per_user.rate) AS rate

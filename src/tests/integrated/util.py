@@ -5,6 +5,7 @@ import datetime
 import json
 import os
 import unittest
+from urllib.parse import urlsplit
 
 import requests
 from tornado.websocket import websocket_connect
@@ -131,7 +132,7 @@ class AsyncTest(unittest.IsolatedAsyncioTestCase):
         return chal_id
 
     def signup(self, name: str, mail: str, pw: str):
-        session = requests.Session()
+        session = XsrfSession()
         res = session.post(
             "http://localhost:5501/be/sign",
             data={
@@ -195,7 +196,25 @@ class AsyncTest(unittest.IsolatedAsyncioTestCase):
             self.assertAPIReturnValue(res.text, equal_value, f'{table}')
 
 
-class BaseUrlSession(requests.Session):
+class XsrfSession(requests.Session):
+    """Use the real XSRF handshake, including before unauthenticated sign-in."""
+
+    def request(self, method, url, *args, **kwargs):
+        if method.upper() not in ("GET", "HEAD", "OPTIONS"):
+            token = self.cookies.get_dict().get("_xsrf")
+            if token is None:
+                target = urlsplit(url)
+                super().request("GET", f"{target.scheme}://{target.netloc}/be/sign")
+                token = self.cookies.get_dict().get("_xsrf")
+            if token is None:
+                raise RuntimeError("Server did not issue an XSRF cookie")
+            headers = dict(kwargs.get("headers") or {})
+            headers.setdefault("X-XSRFToken", token)
+            kwargs["headers"] = headers
+        return super().request(method, url, *args, **kwargs)
+
+
+class BaseUrlSession(XsrfSession):
     def request(self, method: str | bytes, url: str | bytes, *args, **kwargs):
         if "full_url" in kwargs:
             url = kwargs.pop("full_url")

@@ -4,6 +4,7 @@ import enum
 import decimal
 from collections.abc import Sequence
 import logging
+from contextlib import asynccontextmanager
 
 from services.pro import ProService, ProConst, ProblemConfig
 
@@ -381,6 +382,7 @@ class ChalSearchingParamBuilder:
         return self.param
 
 ErrorType = tuple[tuple[str, str], None]
+
 
 class ChalService:
     def __init__(self, db, rs):
@@ -803,9 +805,9 @@ class ChalService:
         total_chal = result[0]['count']
         return None, total_chal
 
-    async def update_testdata_result(self, chal_id: int, testdata_result: TestdataResult) -> tuple[None, None]:
+    async def update_testdata_result(self, chal_id: int, testdata_result: TestdataResult, *, con=None) -> tuple[None, None]:
         chal_id = int(chal_id)
-        async with self.db.acquire() as con:
+        async with self.result_connection(con) as con:
             await con.execute(
                 '''
                     UPDATE "testdata_result"
@@ -823,9 +825,9 @@ class ChalService:
 
         return None, None
 
-    async def update_subtask_result(self, chal_id: int, subtask_result: SubtaskResult) -> tuple[None, None]:
+    async def update_subtask_result(self, chal_id: int, subtask_result: SubtaskResult, *, con=None) -> tuple[None, None]:
         chal_id = int(chal_id)
-        async with self.db.acquire() as con:
+        async with self.result_connection(con) as con:
             await con.execute(
                 '''
                     UPDATE "subtask_result"
@@ -861,3 +863,11 @@ class ChalService:
             )
 
         return None, None
+
+    @asynccontextmanager
+    async def result_connection(self, con=None):
+        if con is not None:
+            yield con
+        else:
+            async with self.db.acquire() as owned:
+                yield owned

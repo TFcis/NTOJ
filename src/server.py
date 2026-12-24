@@ -135,6 +135,7 @@ if __name__ == "__main__":
         ur.get_url(db, rs, pool),
         autoescape="xhtml_escape",
         cookie_secret=config.COOKIE_SEC,
+        xsrf_cookies=True,
     )
     # NOTE: for dev
     # app = tornado.web.Application(ur.get_url(db, rs), autoescape='xhtml_escape', cookie_secret=config.COOKIE_SEC, debug=True, autoreload=True)

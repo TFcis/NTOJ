@@ -2,6 +2,7 @@ import json
 import decimal
 import asyncio
 import logging
+from collections import deque
 
 from tornado.websocket import websocket_connect
 
@@ -11,8 +12,56 @@ from services.contest_scoreboard import ContestScoreboardRevealService
 
 logger = logging.getLogger("tornado.application")
 
-update_chal_task_running_cnt = 0
 MAX_UPDATE_CHAL_TASK_CNT = 32
+
+class ChallengeUpdateDispatcher:
+    def __init__(self):
+        self.pending = {}
+        self.ready = asyncio.Queue()
+        self.workers = []
+
+    def start(self):
+        if not self.workers:
+            self.workers = [
+                asyncio.create_task(self.worker())
+                for _ in range(MAX_UPDATE_CHAL_TASK_CNT)
+            ]
+
+    def submit(self, server, ret):
+        chal_id = int(json.loads(ret)["chal_id"])
+        queue = self.pending.get(chal_id)
+
+        if queue is None:
+            queue = deque()
+            self.pending[chal_id] = queue
+            self.ready.put_nowait(chal_id)
+
+        queue.append((server, ret))
+
+    async def worker(self):
+        while True:
+            chal_id = await self.ready.get()
+            queue = self.pending[chal_id]
+            server, ret = queue.popleft()
+
+            try:
+                await server.response_handle(ret)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception(
+                    "Failed to update challenge %s", chal_id
+                )
+            finally:
+                if queue:
+                    self.ready.put_nowait(chal_id)
+                else:
+                    del self.pending[chal_id]
+
+                self.ready.task_done()
+
+
+_update_dispatcher = None
 
 class JudgeServerService:
     def __init__(self, rs, server_name: str, server_url: str, codes_path: str, problems_path: str, judge_id) -> None:
@@ -24,29 +73,20 @@ class JudgeServerService:
         self.problems_path = problems_path
         self.status = True
         self.ws = None
-        self.queue = asyncio.Queue()
-        self.event = asyncio.Event()
 
         self.chal_map = {}
         self.running_chal_cnt = 0
 
         self.main_task = None
-        self.loop_task = None
 
     async def start(self):
+        global _update_dispatcher
+
+        if _update_dispatcher is None:
+            _update_dispatcher = ChallengeUpdateDispatcher()
+
+        _update_dispatcher.start()
         self.main_task = asyncio.create_task(self.connect_server())
-        self.event.set()
-        self.loop_task = asyncio.create_task(self.update_chal_task_loop())
-
-    async def update_chal_task_loop(self):
-        global update_chal_task_running_cnt
-        while await self.event.wait():
-            while update_chal_task_running_cnt < MAX_UPDATE_CHAL_TASK_CNT:
-                task = await self.queue.get()
-                asyncio.create_task(task)
-                update_chal_task_running_cnt += 1
-
-            self.event.clear()
 
     async def connect_server(self):
         try:
@@ -67,8 +107,7 @@ class JudgeServerService:
                 break
 
             try:
-                await self.queue.put(self.response_handle(ret))
-                self.event.set()
+                _update_dispatcher.submit(self, ret)
             except Exception as e:
                 logger.error(f"Error handling response from judge server {self.server_name}: {e}", exc_info=True)
 
@@ -126,48 +165,55 @@ class JudgeServerService:
             total_result["time"] = total_result["time"] // 10 ** 6
             total_result["memory"] = total_result["memory"] // 1024
 
-            await ChalService.inst.update_total_result(
-                chal_id,
-                TotalResult(
-                    total_result["status"],
-                    total_result["time"],
-                    total_result["memory"],
-                    decimal.Decimal(total_result["score"]),
-                    message,
-                    total_result["message_type"],
-                ),
-            )
-
-            for subtask_id, subtask_result in result["subtask_results"].items():
-                subtask_result["time"] = subtask_result["time"] // 10 ** 6
-                subtask_result["memory"] = subtask_result["memory"] // 1024
-                await ChalService.inst.update_subtask_result(
+            challenge = self.chal_map.get(chal_id)
+            if challenge is None:
+                return
+            try:
+                await ChalService.inst.update_total_result(
                     chal_id,
-                    SubtaskResult(
-                        int(subtask_id),
-                        subtask_result["status"],
-                        subtask_result["time"],
-                        subtask_result["memory"],
-                        decimal.Decimal(subtask_result["score"]),
+                    TotalResult(
+                        total_result["status"],
+                        total_result["time"],
+                        total_result["memory"],
+                        decimal.Decimal(total_result["score"]),
+                        message,
+                        total_result["message_type"],
                     ),
                 )
 
-            for testdata_result in result["testdata_results"].values():
-                testdata_result["time"] = testdata_result["time"] // 10 ** 6
-                testdata_result["memory"] = testdata_result["memory"] // 1024
-                await ChalService.inst.update_testdata_result(
-                    chal_id,
-                    TestdataResult(
-                        testdata_result["id"],
-                        testdata_result["status"],
-                        testdata_result["time"],
-                        testdata_result["memory"],
-                        testdata_result["message"],
-                        MessageType(testdata_result["message_type"]),
-                    ),
-                )
+                for subtask_id, subtask_result in result["subtask_results"].items():
+                    subtask_result["time"] = subtask_result["time"] // 10 ** 6
+                    subtask_result["memory"] = subtask_result["memory"] // 1024
+                    await ChalService.inst.update_subtask_result(
+                        chal_id,
+                        SubtaskResult(
+                            int(subtask_id),
+                            subtask_result["status"],
+                            subtask_result["time"],
+                            subtask_result["memory"],
+                            decimal.Decimal(subtask_result["score"]),
+                        ),
+                    )
 
-            self.running_chal_cnt -= 1
+                for testdata_result in result["testdata_results"].values():
+                    testdata_result["time"] = testdata_result["time"] // 10 ** 6
+                    testdata_result["memory"] = testdata_result["memory"] // 1024
+                    await ChalService.inst.update_testdata_result(
+                        chal_id,
+                        TestdataResult(
+                            testdata_result["id"],
+                            testdata_result["status"],
+                            testdata_result["time"],
+                            testdata_result["memory"],
+                            testdata_result["message"],
+                            MessageType(testdata_result["message_type"]),
+                        ),
+                    )
+
+            finally:
+                self.chal_map.pop(chal_id)
+                self.running_chal_cnt = max(0, self.running_chal_cnt - 1)
+
             await self.rs.publish(
                 'judgechalcnt_sub',
                 json.dumps(
@@ -177,28 +223,24 @@ class JudgeServerService:
                     }
                 ),
             )
+            await RateService.inst.refresh_acct_rate(challenge['acct_id'])
             await self.rs.publish('challiststatesub', chal_id)
             await self.rs.publish('chalstatesub', json.dumps({'chal_id': chal_id, **result}))
 
-            pro_id = self.chal_map[chal_id]['pro_id']
-            contest_id = self.chal_map[chal_id]['contest_id']
+            pro_id = challenge['pro_id']
+            contest_id = challenge['contest_id']
             if contest_id != 0:
+                await self.rs.hdel(f'contest_{contest_id}_scores', str(pro_id))
                 scoreboard_update = await ContestScoreboardRevealService(
                     ChalService.inst.db
                 ).build_update(contest_id, chal_id)
                 await self.rs.publish(
                     'contestnewchalsub', scoreboard_update.dumps()
                 )
-                await self.rs.hdel(f'contest_{contest_id}_scores', str(pro_id))
 
             # NOTE: Recalculate problem rate
             await RateService.inst.refresh_pro_ac_rate(pro_id, contest_id)
             await RateService.inst.refresh_pro_topcoder(pro_id)
-            self.chal_map.pop(res['chal_id'])
-
-        global update_chal_task_running_cnt
-        update_chal_task_running_cnt -= 1
-        self.event.set()
 
     async def disconnect_server(self):
         if not self.status:
@@ -209,9 +251,7 @@ class JudgeServerService:
             self.running_chal_cnt = 0
             self.ws.close()
             self.main_task.cancel()
-            self.loop_task.cancel()
             self.main_task = None
-            self.loop_task = None
         except:
             logger.error(f"Failed to disconnect judge server {self.server_name}", exc_info=True)
             return ('Ejudge', 'Disconnect judge failed')
@@ -361,10 +401,16 @@ class JudgeServerClusterService:
                 await self.queue.put([running_cnt, idx])
                 break
 
-            await self.servers[judge_id].send(data)
-            _, status = self.get_server_status(idx)
-
-            await self.queue.put([status['running_chal_cnt'], judge_id])
-            self.servers[idx].chal_map[data['chal_id']] = {"pro_id": pro_id, "contest_id": contest_id}
+            server = self.servers[judge_id]
+            chal_id = data['chal_id']
+            server.chal_map[chal_id] = {"pro_id": pro_id, "contest_id": contest_id, "acct_id": data['acct_id']}
+            try:
+                await server.send(data)
+            except Exception:
+                if server.chal_map.pop(chal_id, None) is not None:
+                    server.running_chal_cnt = max(0, server.running_chal_cnt - 1)
+                raise
+            finally:
+                self.queue.put_nowait([server.running_chal_cnt, idx])
 
             break

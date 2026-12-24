@@ -14,6 +14,7 @@ from services.contests import (
     ContestMode,
     ContestService,
     ContestTimeMode,
+    ProblemScoreType,
     RegMode,
     UserStatus,
 )
@@ -351,6 +352,25 @@ class TestContestAccess(unittest.TestCase):
 
 
 class TestContestScoreSession(unittest.IsolatedAsyncioTestCase):
+    async def test_own_ioi_scores_batch_only_the_requested_account_and_problems(self):
+        contest = make_contest()
+        contest.pro_list = {pro_id: {'score_type': ProblemScoreType.IOI2017} for pro_id in (7, 8, 9)}
+        db = AsyncMock()
+        db.fetch.return_value = [
+            (7, 2, 11, 30, contest.contest_start, 1),
+            (9, 2, 12, 70, contest.contest_start, 1),
+        ]
+        cache = AsyncMock()
+        service = ContestService(db, cache)
+        result = await service.get_own_ioi_scores(
+            contest, [7, 9], 2, contest.contest_end, ContestScoreboardContext.official(),
+        )
+        self.assertEqual(result, {7: 30, 9: 70})
+        db.fetch.assert_awaited_once()
+        self.assertEqual(db.fetch.await_args.args[2], [7, 9])
+        self.assertEqual(db.fetch.await_args.args[10], 2)
+        self.assertEqual(cache.mock_calls, [])
+
     async def test_icpc_score_query_uses_per_account_windows(self):
         contest = make_contest()
         db = AsyncMock()
@@ -382,7 +402,8 @@ class TestContestScoreSession(unittest.IsolatedAsyncioTestCase):
             service.get_ioi2013_scores,
             service.get_ioi2017_scores,
         ):
-            await getter(contest.contest_id, 10, contest.contest_end, context)
+            targets = 10 if getter == service.get_icpc_scores else [10]
+            await getter(contest.contest_id, targets, contest.contest_end, context)
 
             query = db.fetch.await_args.args[0]
             self.assertIn(

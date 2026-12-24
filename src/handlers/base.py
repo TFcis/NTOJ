@@ -93,6 +93,11 @@ class RequestHandler(tornado.web.RequestHandler):
 
         super().__init__(*args, **kwargs)
 
+    def prepare(self):
+        if self.request.method in ("GET", "HEAD"):
+            # Bootstrap the double-submit token before the SPA's first POST.
+            _ = self.xsrf_token
+
     def error(self, err: tuple[str, Any], encoder=None):
         # TODO: need title
         self.finish(json.dumps({"status": err[0], "data": err[1]}, cls=encoder))
@@ -222,6 +227,23 @@ class UnifiedWebSocketHandler(tornado.websocket.WebSocketHandler):
         super().__init__(*args, **kwargs)
 
     def check_origin(self, _: str) -> bool:
+        return True
+
+    async def check_session(self):
+        if self.session_id is None:
+            return True
+
+        try:
+            err, acct_id, _ = await UserService.inst.info_sign(self)
+        except Exception:
+            tornado.log.app_log.exception("Could not verify WebSocket session")
+            self.close(code=1011, reason="Could not verify session")
+            return False
+
+        if err or acct_id != self.acct_id:
+            self.close(code=4000, reason="Session expired or revoked")
+            return False
+
         return True
 
     @classmethod
@@ -402,6 +424,7 @@ class UnifiedWebSocketHandler(tornado.websocket.WebSocketHandler):
 
                     failed_conns = []
                     # Take a snapshot of current subscriptions to avoid races
+                    # TODO: check session validity here
                     async with cls._subscriptions_lock:
                         snapshot = list(cls.subscriptions.items())
                     for conn, types in snapshot:
@@ -453,6 +476,9 @@ class UnifiedWebSocketHandler(tornado.websocket.WebSocketHandler):
         self.acct_id = int(acct_id_cookie) if acct_id_cookie is not None else 0
         self.session_id = self.get_cookie("id")
 
+        if not await self.check_session():
+            return
+
         self.start_ping()
 
     def start_ping(self):
@@ -492,18 +518,24 @@ class UnifiedWebSocketHandler(tornado.websocket.WebSocketHandler):
         Message format: {"type": "...", "data": "..."}
 
         Supported message types:
+        - ping: Check whether the server is reachable after the tab resumes
         - pong: Response to ping (health check)
         - register: Subscribe to a message type
         - unregister: Unsubscribe from a message type
         """
+
+        if not await self.check_session():
+            return
 
         try:
             msg = json.loads(message)
             msg_type = msg.get("type")
             msg_data = msg.get("data")
 
-            if msg_type == "pong":
+            if msg_type in ("ping", "pong"):
                 self.last_pong = tornado.ioloop.IOLoop.current().time()
+                if msg_type == "ping":
+                    await self.write_message(json.dumps({"type": "pong", "data": ""}))
                 return
 
 

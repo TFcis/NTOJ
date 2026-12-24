@@ -5,6 +5,7 @@ from services.contest_access import ContestPermission
 from services.judge import JudgeServerClusterService
 from services.pro import ProService, ProConst
 from services.user import UserConst
+from utils.htmlgen import contest_problem_prefixes, problem_display_name
 
 PERMISSION_DENIED_ERROR = ("Eacces", "Permission denied")
 
@@ -72,9 +73,11 @@ class SubmitHandler(RequestHandler):
         if self.contest:
             allow_compilers = allow_compilers.intersection(self.contest.allow_compilers)
 
+        pro_name = problem_display_name(pro, contest_problem_prefixes(self.contest))
         await self.render(
             "prospec/common/submit",
-            f"Submit - {pro.name}",
+            f"Submit - {pro_name}",
+            pro_name=pro_name,
             pro=pro,
             allow_compilers=allow_compilers,
             contest_id=self.contest.contest_id if self.contest else 0,
@@ -156,5 +159,7 @@ class SubmitHandler(RequestHandler):
         err, chal = await ChalService.inst.get_chal(chal_id)
         if err:
             return self.error(err)
+        if self.contest and chal.contest_id != self.contest.contest_id:
+            return self.error(("Eacces", "Permission denied"))
         pro_id = chal.pro_id
         return await self._dispatch_to_problem_handler(pro_id)

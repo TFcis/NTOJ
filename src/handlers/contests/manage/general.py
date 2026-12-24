@@ -11,8 +11,6 @@ from services.contests import (
     ContestMode,
     ContestTimeMode,
     RegMode,
-    UserStatus,
-    ProblemScoreType,
 )
 
 contest_manage_general_dispatcher = ActionDispatcher()
@@ -144,25 +142,6 @@ class ContestManageGeneralHandler(RequestHandler):
             else int((contest_end - contest_start).total_seconds())
         )
 
-        # NOTE: when registration mode change from approval to free, we should approval all account which waiting approval
-        if (
-            self.contest.reg_mode is RegMode.REG_APPROVAL
-            and reg_mode is RegMode.FREE_REG
-        ):
-            for acct_id, v in list(self.contest.user_list.items()):
-                if v["status"] == UserStatus.REQUESTED:
-                    self.contest.user_list[acct_id]["status"] = UserStatus.APPROVED
-                elif v["status"] == UserStatus.REJECTED:
-                    self.contest.user_list.pop(acct_id)
-
-        elif (
-            self.contest.reg_mode is RegMode.REG_APPROVAL
-            and reg_mode is RegMode.INVITED
-        ):
-            for acct_id, v in list(self.contest.user_list.items()):
-                if v["status"] in (UserStatus.REQUESTED, UserStatus.REJECTED):
-                    self.contest.user_list.pop(acct_id)
-
         self.contest.reg_mode = reg_mode
         if reg_mode is RegMode.INVITED:
             self.contest.reg_end = contest_end
@@ -182,13 +161,8 @@ class ContestManageGeneralHandler(RequestHandler):
         if self.contest.freeze_scoreboard_period != freeze_scoreboard_period:
             self.contest.freeze_scoreboard_period = freeze_scoreboard_period
 
-        new_score_type = ProblemScoreType.ICPC if contest_mode == ContestMode.ACM else ProblemScoreType.IOI2017
-        for pro_id in self.contest.pro_list:
-            self.contest.pro_list[pro_id]["score_type"] = new_score_type
-
-        await ContestService.inst.update_contest(self.acct, self.contest)
-        await ContestService.inst.invalidate_scoreboard_cache(
-            self.contest.contest_id
+        await ContestService.inst.update_contest(
+            self.acct, self.contest, general_settings=True
         )
 
         await self.add_log(

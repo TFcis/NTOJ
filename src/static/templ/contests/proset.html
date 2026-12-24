@@ -2,7 +2,8 @@
 {% from services.pro import ProConst %}
 {% from services.chal import ChalConst %}
 {% from services.contests import ContestMode %}
-{% from utils.htmlgen import pro_idx_to_pro_alphabet %}
+{% from utils.htmlgen import contest_problem_prefixes, problem_display_name %}
+{% set prefixes = contest_problem_prefixes(contest) %}
 
 <script type="text/javascript">
     function init() {
@@ -71,7 +72,7 @@ font-weight: bolder;
                     </tr>
                 </thead>
                 <tbody>
-                {% for idx, pro in enumerate(prolist) %}
+                {% for pro in prolist %}
                     <tr>
                         {% set pro_id = pro.pro_id %}
                         <td class="id">{{ pro_id }}</td>
@@ -81,10 +82,7 @@ font-weight: bolder;
                             <td class="state-{{ score_map[pro_id]['state'] }} state-text-{{ score_map[pro_id]['state'] }}"></td>
                         {% end %}
     
-                        {% set pro_name = pro.name %}
-                        {% if f"{pro_idx_to_pro_alphabet(idx)}." not in pro_name and pro_idx_to_pro_alphabet(idx) not in pro_name %}
-                            {% set pro_name = f"{pro_idx_to_pro_alphabet(idx)}. {pro_name}" %}
-                        {% end %}
+                        {% set pro_name = problem_display_name(pro, prefixes) %}
     
                         <!-- TODO: test this feature -->
                         {% if is_end and pro.status == ProConst.STATUS_ONLINE %}
@@ -99,7 +97,7 @@ font-weight: bolder;
     
                         {% if not is_icpc %}
                             {% set state_idx = int(score_map[pro_id]['score'] / 10) %}
-                            {% if score_map[pro_id]['state'] == ChalConst.STATE_AC or state_idx > 10 %}
+                            {% if state_idx > 10 %}
                                 {% set state_idx = 10 %}
                             {% elif state_idx < 0 %}
                                 {% set state_idx = 0 %}

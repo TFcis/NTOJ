@@ -1006,6 +1006,93 @@ class FlexibleContestTimeTest(AsyncTest):
         await self._test_ioi_scoreboard_and_cache()
         await self._test_icpc_scoreboard()
         await self._test_edit_active_session_limits()
+        await self._test_scoring_mode_changes()
+        await self._test_general_edit_preserves_new_members()
+        await self._test_ioi_proset_score()
+
+    async def _test_general_edit_preserves_new_members(self):
+        start = datetime.datetime.now() + datetime.timedelta(hours=1)
+        config = self._config(
+            'preserve new members', start, start + datetime.timedelta(hours=2), 3600,
+        )
+        service = ContestService.inst
+        with AccountContext('admin@test', 'testtest') as admin:
+            contest_id = await self._create_contest(admin, config, acct_ids=(5,))
+            err, snapshot = await service.get_contest(contest_id)
+            self.assertIsNone(err)
+            await service.db.execute(
+                'INSERT INTO contest_users (contest_id, acct_id, status) VALUES ($1, $2, $3)',
+                contest_id, 6, UserStatus.APPROVED,
+            )
+            snapshot.name = 'renamed after registration'
+            await service.update_contest(None, snapshot, general_settings=True)
+            err, updated = await service.get_contest(contest_id)
+            self.assertIsNone(err)
+            self.assertEqual(updated.name, snapshot.name)
+            self.assertEqual(updated.user_list[6]['status'], UserStatus.APPROVED)
+
+    async def _test_ioi_proset_score(self):
+        now = datetime.datetime.now(datetime.UTC)
+        start = now - datetime.timedelta(hours=1)
+        config = self._config(
+            'fixed IOI proset score', start.replace(tzinfo=None),
+            (now + datetime.timedelta(hours=1)).replace(tzinfo=None), 3600,
+        )
+        config['contest_time_mode'] = ContestTimeMode.FIXED
+        config['freeze_scoreboard_period'] = 0
+        with AccountContext('admin@test', 'testtest') as admin:
+            contest_id = await self._create_contest(admin, config, acct_ids=(5,), pro_ids=(1,))
+            # Different challenges earn the best score for each of the two subtasks.
+            for offset, rates in ((-1, (50, 50)), (10, (50, 0)), (40, (0, 40))):
+                chal_id = await self._insert_challenge(
+                    contest_id, 1, 5, start + datetime.timedelta(minutes=offset),
+                    ChalConst.STATE_PC, sum(rates),
+                )
+                await ContestService.inst.db.executemany(
+                    """
+                    INSERT INTO subtask_result (chal_id, pro_id, subtask_id, state, rate)
+                    VALUES ($1, 1, $2, $3, $4)
+                    """,
+                    [(chal_id, subtask_id, ChalConst.STATE_PC, rate) for subtask_id, rate in enumerate(rates)],
+                )
+
+            with AccountContext('contest2@test', 'test') as user:
+                for freeze, expected in ((0, 90), (30, 50)):
+                    if freeze:
+                        config['freeze_scoreboard_period'] = freeze
+                        res = admin.post(f'contests/{contest_id}/manage/general', data=config)
+                        self.assertAPIReturnSuccess(res.text)
+                    score = self._scoreboard(user, contest_id)[5]['scores']['1']['score']
+                    self.assertEqual(score, expected)
+                    proset = user.get(f'contests/{contest_id}/proset')
+                    self.assertEqual(proset.status_code, 200)
+                    self.assertRegex(proset.text, rf'<td class="state-{expected // 10} score">\s*{expected}(?:\.0+)?\s*</td>')
+
+    async def _test_scoring_mode_changes(self):
+        now = datetime.datetime.now()
+        config = self._config(
+            'flexible scoring mode', now, now + datetime.timedelta(hours=2), 3600,
+        )
+        with AccountContext('admin@test', 'testtest') as admin:
+            contest_id = await self._create_contest(admin, config, pro_ids=(8,))
+            res = admin.post(f'contests/{contest_id}/manage/pro', data={
+                'reqtype': 'update_score_type', 'pro_id': 8,
+                'score_type': ProblemScoreType.IOI2013,
+            })
+            self.assertAPIReturnSuccess(res.text)
+            for mode, expected in (
+                (ContestMode.IOI, ProblemScoreType.IOI2013),
+                (ContestMode.ACM, ProblemScoreType.ICPC),
+                (ContestMode.IOI, ProblemScoreType.IOI2017),
+            ):
+                config['contest_mode'] = mode
+                res = admin.post(f'contests/{contest_id}/manage/general', data=config)
+                self.assertAPIReturnSuccess(res.text)
+                score_type = await ContestService.inst.db.fetchval(
+                    'SELECT score_type FROM contest_problem_joints '
+                    'WHERE contest_id = $1 AND pro_id = 8', contest_id,
+                )
+                self.assertEqual(score_type, expected)
 
     async def _test_edit_active_session_limits(self):
         now = datetime.datetime.now(datetime.UTC)
@@ -1348,7 +1435,7 @@ class FlexibleContestTimeTest(AsyncTest):
                 admin_session,
                 config,
                 acct_ids=(5, 6),
-                pro_ids=(8,),
+                pro_ids=(9, 8),
             )
 
         with AccountContext('contest2@test', 'test') as user_session:
@@ -1388,13 +1475,13 @@ class FlexibleContestTimeTest(AsyncTest):
             self.assertEqual(options['session_end'], contest.contest_end)
             self.assertEqual(contest.freeze_scoreboard_period, 0)
 
-            for path in (
-                f'contests/{contest_id}/proset',
-                f'contests/{contest_id}/pro/8',
-                f'contests/{contest_id}/submit/8',
-            ):
-                res = user_session.get(path)
-                self.assertNotIn('Eacces', res.text)
+            base = f'contests/{contest_id}'
+            proset = user_session.get(f'{base}/proset').text
+            self.assertIn('>pA. Move 3</a>', proset)
+            self.assertIn('>pB. Move 2</a>', proset)
+            for path in ('pro/8', 'submit/8'):
+                res = user_session.get(f'{base}/{path}')
+                self.assertIn('<h3>8 / pB. Move 2</h3>', res.text)
 
             res = user_session.post(f'contests/{contest_id}/scoreboard', data={})
             self.assertAPIReturnSuccess(res.text)
@@ -1407,6 +1494,9 @@ class FlexibleContestTimeTest(AsyncTest):
             ChalConst.STATE_AC,
             100,
         )
+        with AccountContext('contest2@test', 'test') as owner:
+            self.assertIn('>pB. 8</a>', owner.get(f'{base}/chal?pro_id=8').text)
+            self.assertIn('>pB. 8 / Move 2</a>', owner.get(f'{base}/chal/{challenge_id}').text)
         with AccountContext('contest3@test', 'test') as pending_session:
             for path in (
                 f'contests/{contest_id}/proset',
@@ -1584,12 +1674,10 @@ class FlexibleContestTimeTest(AsyncTest):
                 },
             }))
 
-            message = json.loads(await asyncio.wait_for(
-                ws.read_message(),
-                timeout=15,
-            ))
-            self.assertEqual(message['type'], 'contestnewchalsub')
-            self.assertEqual(int(message['data']), contest_id)
+            for timeout in (3, 15):
+                message = json.loads(await asyncio.wait_for(ws.read_message(), timeout=timeout))
+                self.assertEqual(message['type'], 'contestnewchalsub')
+                self.assertEqual(int(message['data']), contest_id)
             scores = self._scoreboard(live_session, contest_id)
             self.assertEqual(scores[5]['total_score'], 50)
             ws.close()
@@ -1609,6 +1697,9 @@ class FlexibleContestTimeTest(AsyncTest):
             scores = self._scoreboard(user_session, contest_id)
             self.assertEqual(scores[5]['total_score'], 50)
             self.assertEqual(scores[5]['scores']['9']['timestamp'], '5:00')
+            proset = user_session.get(f'contests/{contest_id}/proset')
+            self.assertEqual(proset.status_code, 200)
+            self.assertRegex(proset.text, r'<td class="state-5 score">\s*50(?:\.0+)?\s*</td>')
             self.assertEqual(scores[6]['total_score'], 70)
             self.assertEqual(scores[6]['scores']['9']['timestamp'], '2:00')
             self.assertEqual(scores[7]['total_score'], 0)

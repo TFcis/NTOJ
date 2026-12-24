@@ -1,5 +1,15 @@
 'use strict';
 
+// Read the current token for every request; never forward it across origins.
+$.ajaxPrefilter(function(options, originalOptions, xhr) {
+    const method = (options.type || 'GET').toUpperCase();
+    if (/^(GET|HEAD|OPTIONS)$/.test(method)) return;
+    if (new URL(options.url, window.location.href).origin !== window.location.origin) return;
+    const token = document.cookie.match(/(?:^|;\s*)_xsrf=([^;]*)/);
+    if (token) xhr.setRequestHeader('X-XSRFToken', decodeURIComponent(token[1]));
+});
+
+
 // from https://medium.com/enjoy-life-enjoy-coding/typescript-%E5%96%84%E7%94%A8-enum-%E6%8F%90%E9%AB%98%E7%A8%8B%E5%BC%8F%E7%9A%84%E5%8F%AF%E8%AE%80%E6%80%A7-%E5%9F%BA%E6%9C%AC%E7%94%A8%E6%B3%95-feat-javascript-b20d6bbbfe00
 const newEnum = (descriptions) => {
     const result = {};
@@ -22,24 +32,15 @@ var index = new function() {
     that.base_url = null;
     that.prev_url = null;
 
-    /**
-     * @var {WebSocket|null} that.ws - current WebSocket connection, null if none, if contest_id set, it will connect to contest ws, otherwise normal ws
-     */
     that.ws = null;
 
-    /**
-     * @var {Map<string, function>} that.ws_callback_map - map of websocket message type to callback function
-     */
-    that.ws_callback_map = new Map();
-
-    /**
-     * @var {Array<string>} that.ws_pending_registers - pending register types waiting for WebSocket to open
-     */
-    that.ws_pending_registers = [];
-    /**
-     * @var {Array<{type: string, data: any}>} that.ws_pending_messages - pending messages waiting for WebSocket to open
-     */
-    that.ws_pending_messages = [];
+    const ws_subscriptions = new Map();
+    const ws_connect_timeout = 10000;
+    const ws_heartbeat_timeout = 65000;
+    let ws_reconnect_timer;
+    let ws_health_timer;
+    let ws_retry_delay = 1000;
+    let ws_session_ended = false;
 
     /*
         Reload new page
@@ -315,7 +316,12 @@ var index = new function() {
             });
         });
 
-        that.ws = that.ws_init('ws');
+        document.addEventListener('visibilitychange', resume_websocket);
+        window.addEventListener('online', resume_websocket);
+        window.addEventListener('offline', disconnect_websocket);
+        window.addEventListener('pagehide', disconnect_websocket);
+        window.addEventListener('pageshow', resume_websocket);
+        resume_websocket();
 
         if (acct_id != '0') {
             that.acct_id = parseInt(acct_id);
@@ -527,43 +533,94 @@ var index = new function() {
             j_e.css('opacity', '0');
         }, 3000));
     };
+    function send_ws_message(ws, type, data) {
+        ws.send(JSON.stringify({type, data}));
+    }
 
-    that.ws_init = function(ws_url) {
-        let ws_link = '';
-        if (location.protocol !== 'https:') {
-            ws_link = `ws://${location.host}${that.base_url}/be/${ws_url}`;
-        } else {
-            ws_link = `wss://${location.host}${that.base_url}/be/${ws_url}`;
+    function start_ws_subscription(ws, channel, {initData}) {
+        send_ws_message(ws, 'register', channel);
+        if (initData !== undefined) {
+            send_ws_message(ws, channel + '_init', initData);
         }
-        let ws = new WebSocket(ws_link);
+    }
+
+    function ws_can_connect() {
+        return navigator.onLine && !document.hidden && !ws_session_ended;
+    }
+
+    function set_ws_status(online) {
+        document.dispatchEvent(new CustomEvent('wsconnectionchange', {detail: online}));
+    }
+
+    function reconnect_websocket() {
+        if (ws_reconnect_timer !== undefined || !ws_can_connect()) return;
+        ws_reconnect_timer = setTimeout(() => {
+            ws_reconnect_timer = undefined;
+            resume_websocket();
+        }, ws_retry_delay + Math.random() * 500);
+        ws_retry_delay = Math.min(ws_retry_delay * 2, 30000);
+    }
+
+    function disconnect_websocket() {
+        clearTimeout(ws_reconnect_timer);
+        ws_reconnect_timer = undefined;
+        clearTimeout(ws_health_timer);
+        const ws = that.ws;
+        that.ws = null;
+        if (ws) {
+            ws.close();
+            set_ws_status(false);
+        }
+    }
+
+    function watch_websocket(ws, timeout) {
+        clearTimeout(ws_health_timer);
+        ws_health_timer = setTimeout(() => {
+            if (that.ws !== ws) return;
+            disconnect_websocket();
+            reconnect_websocket();
+        }, timeout);
+    }
+
+    function resume_websocket() {
+        if (!ws_can_connect()) return;
+        clearTimeout(ws_reconnect_timer);
+        ws_reconnect_timer = undefined;
+
+        const ws = that.ws;
+        if (ws?.readyState === WebSocket.OPEN) {
+            // A suspended tab can still report OPEN after losing the connection.
+            watch_websocket(ws, ws_connect_timeout);
+            send_ws_message(ws, 'ping', '');
+        } else if (ws?.readyState !== WebSocket.CONNECTING) {
+            connect_websocket();
+        }
+    }
+
+    function connect_websocket() {
+        const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const ws = new WebSocket(`${protocol}//${location.host}${that.base_url}/be/ws`);
+        that.ws = ws;
+        watch_websocket(ws, ws_connect_timeout);
 
         ws.onopen = function() {
-            console.log('WebSocket connected');
-            // Send all pending register messages
-            for (let type of that.ws_pending_registers) {
-                console.log(`Registering pending callback: ${type}`);
-                ws.send(JSON.stringify({'type': 'register', 'data': type}));
+            if (that.ws !== ws) return;
+            watch_websocket(ws, ws_heartbeat_timeout);
+            for (const [channel, subscription] of ws_subscriptions) {
+                start_ws_subscription(ws, channel, subscription);
             }
-            that.ws_pending_registers = [];
-            // Send all pending messages
-            for (let msg of that.ws_pending_messages) {
-                try {
-                    ws.send(JSON.stringify(msg));
-                } catch (e) {
-                    console.error('Failed to send pending ws message', e);
-                }
-            }
-            that.ws_pending_messages = [];
+            set_ws_status(true);
         };
 
         ws.onmessage = function(event) {
-            let data = JSON.parse(event.data);
-            if (data.type == "ping") {
-                ws.send(JSON.stringify({'type': 'pong', 'data': ''}));
-            } else if (that.ws_callback_map.has(data.type)) {
-                that.ws_callback_map.get(data.type)(data.data);
+            if (that.ws !== ws) return;
+            ws_retry_delay = 1000;
+            watch_websocket(ws, ws_heartbeat_timeout);
+            const {type, data} = JSON.parse(event.data);
+            if (type === 'ping') {
+                send_ws_message(ws, 'pong', '');
             } else {
-                console.warn(`no callback registered for ws message type ${data.type}`);
+                ws_subscriptions.get(type)?.callback(data);
             }
         };
 
@@ -571,56 +628,30 @@ var index = new function() {
             console.error('WebSocket error:', error);
         };
 
-        ws.onclose = function() {
-            console.log('WebSocket closed');
+        ws.onclose = function(event) {
+            if (that.ws !== ws) return;
+            that.ws = null;
+            clearTimeout(ws_health_timer);
+            // Code 4000 means the server has revoked the login session.
+            ws_session_ended = event.code === 4000;
+            set_ws_status(false);
+            reconnect_websocket();
         };
-
-        return ws;
     }
 
-    /**
-     *
-     * @param {string} type
-     * @param {Function} callback
-     */
-    that.register_ws_callback = function(type, callback) {
-        if (that.ws == null) {
-            console.error('ws is null, cannot register callback');
-            return;
+    that.subscribe_ws = function(channel, callback, initData) {
+        const subscription = {callback, initData};
+        ws_subscriptions.set(channel, subscription);
+        if (that.ws?.readyState === WebSocket.OPEN) {
+            start_ws_subscription(that.ws, channel, subscription);
         }
-        if (that.ws_callback_map.has(type)) {
-            console.warn(`ws callback for type ${type} already registered, overwriting`);
-        }
-        that.ws_callback_map.set(type, callback);
+    };
 
-        // If WebSocket is already open, send register immediately
-        if (that.ws.readyState === WebSocket.OPEN) {
-            that.ws.send(JSON.stringify({'type': 'register', 'data': type}));
-        } else {
-            // Otherwise, add to pending list
-            console.log(`WebSocket not ready, queuing register for: ${type}`);
-            that.ws_pending_registers.push(type);
+    that.unsubscribe_ws = function(channel) {
+        if (ws_subscriptions.delete(channel) && that.ws?.readyState === WebSocket.OPEN) {
+            send_ws_message(that.ws, 'unregister', channel);
         }
-    }
-
-    /**
-     *
-     * @param {string} type
-     * @param {object} data
-     */
-    that.ws_send = function(type, data) {
-        if (that.ws == null) {
-            // Socket not initialized yet: queue message
-            that.ws_pending_messages.push({'type': type, 'data': data});
-            return;
-        }
-        if (that.ws.readyState === WebSocket.OPEN) {
-            that.ws.send(JSON.stringify({'type': type, 'data': data}));
-        } else {
-            // WebSocket not open (yet or reconnecting); queue the message
-            that.ws_pending_messages.push({'type': type, 'data': data});
-        }
-    }
+    };
 
     that.unescape_html = function(html) {
         const parser = new DOMParser();
