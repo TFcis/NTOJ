@@ -29,6 +29,16 @@ def resolve_challenge_code_path(chal_id: int, filename: str) -> str:
     return source_path
 
 
+async def can_view_challenge_code(rs, viewer, owner_id, pro_id, contest=None) -> bool:
+    if viewer.acct_id == owner_id:
+        return True
+    if contest is not None:
+        return contest.is_admin(viewer)
+    if not viewer.is_kernel() or viewer.acct_id not in config.can_see_code_user:
+        return False
+    return await rs.get(f"{pro_id}_owner") is None or viewer.acct_id in getattr(config, "lock_user_list", ())
+
+
 class CodeService:
     def __init__(self, db, rs):
         self.db = db
@@ -61,14 +71,13 @@ class CodeService:
             logger.error(f"Error fetching code for challenge {chal_id}: {e}", exc_info=True)
             return ('Eunk', 'Unknown error'), None, None
 
-        owner = await self.rs.get(f'{pro_id}_owner')
-        can_see = False
-        if query_acct.acct_id == target_acct_id:
-            can_see = True
-        elif (contest_id == 0 and query_acct.is_kernel()
-              and (owner is None or query_acct.acct_id in config.lock_user_list)
-              and query_acct.acct_id in config.can_see_code_user):
-
+        contest = None
+        if contest_id and query_acct.acct_id != target_acct_id:
+            err, contest = await ContestService.inst.get_contest(contest_id)
+            if err:
+                return err, None, None
+        can_see = await can_view_challenge_code(self.rs, query_acct, target_acct_id, pro_id, contest)
+        if can_see and query_acct.acct_id != target_acct_id:
             class Object:
                 pass
             handler = Object()
@@ -76,22 +85,9 @@ class CodeService:
             handler.acct.acct_id = query_acct.acct_id
             handler.request = Object()
             handler.request.remote_ip = query_acct_ip
-            await LogService.inst.add_log(f"{query_acct.name} viewed challenge #{chal_id}", "manage.chal.view", handler=handler)
-            can_see = True
-
-        elif contest_id != 0:
-            _, contest = await ContestService.inst.get_contest(contest_id)
-            if contest.is_admin(query_acct):
-                can_see = True
-                class Object:
-                    pass
-                handler = Object()
-                handler.acct = Object()
-                handler.acct.acct_id = query_acct.acct_id
-                handler.request = Object()
-                handler.request.remote_ip = query_acct_ip
+            if contest is not None:
                 handler.contest = contest
-                await LogService.inst.add_log(f"{query_acct.name} viewed challenge #{chal_id}", "manage.chal.view", handler=handler)
+            await LogService.inst.add_log(f"{query_acct.name} viewed challenge #{chal_id}", "manage.chal.view", handler=handler)
 
         if can_see:
             source_ext = COMPILER_INFOS[compiler_type].source_ext

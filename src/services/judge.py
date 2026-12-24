@@ -165,49 +165,55 @@ class JudgeServerService:
             total_result["time"] = total_result["time"] // 10 ** 6
             total_result["memory"] = total_result["memory"] // 1024
 
-            await ChalService.inst.update_total_result(
-                chal_id,
-                TotalResult(
-                    total_result["status"],
-                    total_result["time"],
-                    total_result["memory"],
-                    decimal.Decimal(total_result["score"]),
-                    message,
-                    total_result["message_type"],
-                ),
-            )
-
-            for subtask_id, subtask_result in result["subtask_results"].items():
-                subtask_result["time"] = subtask_result["time"] // 10 ** 6
-                subtask_result["memory"] = subtask_result["memory"] // 1024
-                await ChalService.inst.update_subtask_result(
+            challenge = self.chal_map.get(chal_id)
+            if challenge is None:
+                return
+            try:
+                await ChalService.inst.update_total_result(
                     chal_id,
-                    SubtaskResult(
-                        int(subtask_id),
-                        subtask_result["status"],
-                        subtask_result["time"],
-                        subtask_result["memory"],
-                        decimal.Decimal(subtask_result["score"]),
+                    TotalResult(
+                        total_result["status"],
+                        total_result["time"],
+                        total_result["memory"],
+                        decimal.Decimal(total_result["score"]),
+                        message,
+                        total_result["message_type"],
                     ),
                 )
 
-            for testdata_result in result["testdata_results"].values():
-                testdata_result["time"] = testdata_result["time"] // 10 ** 6
-                testdata_result["memory"] = testdata_result["memory"] // 1024
-                await ChalService.inst.update_testdata_result(
-                    chal_id,
-                    TestdataResult(
-                        testdata_result["id"],
-                        testdata_result["status"],
-                        testdata_result["time"],
-                        testdata_result["memory"],
-                        testdata_result["message"],
-                        MessageType(testdata_result["message_type"]),
-                    ),
-                )
+                for subtask_id, subtask_result in result["subtask_results"].items():
+                    subtask_result["time"] = subtask_result["time"] // 10 ** 6
+                    subtask_result["memory"] = subtask_result["memory"] // 1024
+                    await ChalService.inst.update_subtask_result(
+                        chal_id,
+                        SubtaskResult(
+                            int(subtask_id),
+                            subtask_result["status"],
+                            subtask_result["time"],
+                            subtask_result["memory"],
+                            decimal.Decimal(subtask_result["score"]),
+                        ),
+                    )
 
-            await RateService.inst.refresh_acct_rate(self.chal_map[chal_id]['acct_id'])
-            self.running_chal_cnt -= 1
+                for testdata_result in result["testdata_results"].values():
+                    testdata_result["time"] = testdata_result["time"] // 10 ** 6
+                    testdata_result["memory"] = testdata_result["memory"] // 1024
+                    await ChalService.inst.update_testdata_result(
+                        chal_id,
+                        TestdataResult(
+                            testdata_result["id"],
+                            testdata_result["status"],
+                            testdata_result["time"],
+                            testdata_result["memory"],
+                            testdata_result["message"],
+                            MessageType(testdata_result["message_type"]),
+                        ),
+                    )
+
+            finally:
+                self.chal_map.pop(chal_id)
+                self.running_chal_cnt = max(0, self.running_chal_cnt - 1)
+
             await self.rs.publish(
                 'judgechalcnt_sub',
                 json.dumps(
@@ -217,11 +223,12 @@ class JudgeServerService:
                     }
                 ),
             )
+            await RateService.inst.refresh_acct_rate(challenge['acct_id'])
             await self.rs.publish('challiststatesub', chal_id)
             await self.rs.publish('chalstatesub', json.dumps({'chal_id': chal_id, **result}))
 
-            pro_id = self.chal_map[chal_id]['pro_id']
-            contest_id = self.chal_map[chal_id]['contest_id']
+            pro_id = challenge['pro_id']
+            contest_id = challenge['contest_id']
             if contest_id != 0:
                 await self.rs.hdel(f'contest_{contest_id}_scores', str(pro_id))
                 scoreboard_update = await ContestScoreboardRevealService(
@@ -234,7 +241,6 @@ class JudgeServerService:
             # NOTE: Recalculate problem rate
             await RateService.inst.refresh_pro_ac_rate(pro_id, contest_id)
             await RateService.inst.refresh_pro_topcoder(pro_id)
-            self.chal_map.pop(res['chal_id'])
 
     async def disconnect_server(self):
         if not self.status:
@@ -395,10 +401,16 @@ class JudgeServerClusterService:
                 await self.queue.put([running_cnt, idx])
                 break
 
-            await self.servers[judge_id].send(data)
-            _, status = self.get_server_status(idx)
-
-            await self.queue.put([status['running_chal_cnt'], judge_id])
-            self.servers[idx].chal_map[data['chal_id']] = {"pro_id": pro_id, "contest_id": contest_id, "acct_id": data['acct_id']}
+            server = self.servers[judge_id]
+            chal_id = data['chal_id']
+            server.chal_map[chal_id] = {"pro_id": pro_id, "contest_id": contest_id, "acct_id": data['acct_id']}
+            try:
+                await server.send(data)
+            except Exception:
+                if server.chal_map.pop(chal_id, None) is not None:
+                    server.running_chal_cnt = max(0, server.running_chal_cnt - 1)
+                raise
+            finally:
+                self.queue.put_nowait([server.running_chal_cnt, idx])
 
             break

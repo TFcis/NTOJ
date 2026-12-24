@@ -31,19 +31,17 @@ class ContestProsetHandler(RequestHandler):
         prolist = prolist[pageoff: pageoff + 40]
 
         is_ioi = self.contest.contest_mode == ContestMode.IOI
-        end_time, score_context, cacheable = scoreboard_window(self.contest_access)
+        own_scores = {}
+        if is_ioi:
+            end_time, score_context, _ = scoreboard_window(self.contest_access)
+            own_scores = await ContestService.inst.get_own_ioi_scores(
+                self.contest, [pro.pro_id for pro in prolist], self.acct.acct_id,
+                end_time, score_context,
+            )
         score_map: dict[int, dict] = {}
         for pro in prolist:
             pro_id = pro.pro_id
-            score = 0
-            if is_ioi:
-                problem_scores = await ContestService.inst.get_problem_scores(
-                    self.contest, pro_id, end_time, score_context, cacheable
-                )
-                my_score = problem_scores.get(self.acct.acct_id)
-                if my_score is not None:
-                    score = my_score['score']
-            score_map[pro_id] = {'score': score, 'state': acct_rates.get(pro_id, {}).get('state')}
+            score_map[pro_id] = {'score': own_scores.get(pro_id, 0), 'state': acct_rates.get(pro_id, {}).get('state')}
 
         if self.contest.is_public_scoreboard or self.contest_access.is_admin:
             show_ac_ratio = True

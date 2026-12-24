@@ -479,7 +479,7 @@
     
                                 {% set message = testdata_result.message %}
                                 {% set message_type = testdata_result.message_type %}
-                                {% set show_message = message_type != MessageType.NONE and message != '' and (user.is_kernel() or chal.acct_id == user.acct_id) %}
+                                {% set show_message = message_type != MessageType.NONE and message != '' and can_view_message %}
                                 <tr
                                     class="states"
                                     id="testdata{{ testdata_result.testdata_id }}"
@@ -531,12 +531,9 @@
 
 
 
-<!-- FIXME: Only user in can_see_code_user can view all message -->
-<!-- TODO: Move response to code.py -->
-
 {% set message = chal.total_result.message %}
 {% set message_type = chal.total_result.message_type %}
-{% set show_total_message = message != '' and (user.is_kernel() or chal.acct_id == user.acct_id) %}
+{% set show_total_message = message != '' and can_view_message %}
 
 <div class="accordion" id="total-result-message-accordion" {% if not show_total_message %} style="display: none;" {% end %}>
     <div class="accordion-item">
