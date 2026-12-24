@@ -4,11 +4,11 @@ from collections import Counter
 from dataclasses import asdict, dataclass, field, replace
 from decimal import Decimal
 
-import config
 from tornado.websocket import WebSocketClosedError
 
 from handlers.base import UnifiedWebSocketHandler
 from services.chal import ChalService, Challenge, MessageType
+from services.code import can_view_challenge_code
 from services.contest_access import ContestAccess
 from services.contests import ChallengeResultStyle, ContestService
 from services.pro import ProConst, ProService
@@ -144,11 +144,9 @@ class ChalListStateCallback(_ChallengeChannel):
             return None
 
         result = asdict(total)
-        can_see_message = viewer.acct_id == chal.acct_id or access is not None
-        if not can_see_message and viewer.is_kernel() and viewer.acct_id in config.can_see_code_user:
-            owner = await conn.rs.get(f"{chal.pro_id}_owner")
-            can_see_message = owner is None or viewer.acct_id in getattr(config, "lock_user_list", ())
-        if not can_see_message:
+        if not await can_view_challenge_code(
+            conn.rs, viewer, chal.acct_id, chal.pro_id, access.contest if access else None,
+        ):
             _hide_messages(result)
         return json.dumps({"chal_id": chal.chal_id, **result}, default=_encode_result)
 
@@ -205,14 +203,15 @@ class ChalStateCallback(_ChallengeChannel):
         if view is None:
             return None
         viewer, pro, access = view
-        is_owner = viewer.acct_id == chal.acct_id
         if access is not None:
             if access.is_admin:
                 return json.dumps(payload, default=_encode_result)
             payload = await self._apply_contest_style(chal, pro.config, access, payload)
             if payload is None:
                 return None
-        if not is_owner and (access is not None or not viewer.is_kernel()):
+        if not await can_view_challenge_code(
+            conn.rs, viewer, chal.acct_id, chal.pro_id, access.contest if access else None,
+        ):
             _hide_messages(payload)
             if "total_result" in payload:
                 _hide_messages(payload["total_result"])

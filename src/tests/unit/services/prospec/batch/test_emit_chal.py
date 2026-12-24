@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from services.pro import CheckerType, SummaryType, ProblemConfig, Limit, SubtaskConfig
 from services.prospec.batch import BatchProblemSpec, BatchConfig, BatchTestdata
-from services.chal import Compiler, ChalConst
+from services.chal import Compiler, ChalConst, ChalService
 
 
 class TestBatchProblemSpecEmitChal(unittest.IsolatedAsyncioTestCase):
@@ -78,6 +78,28 @@ class TestBatchProblemSpecEmitChal(unittest.IsolatedAsyncioTestCase):
             rate_precision=2,
             spec_config=self.batch_config,
         )
+
+    @patch('services.judge.JudgeServerClusterService')
+    @patch('os.path.isfile', return_value=True)
+    async def test_pretest_updates_reuse_the_transaction_connection(self, _isfile, judge):
+        for testdata in self.problem_config.subtask_configs[1].testdatas:
+            testdata.metadata = {'tags': ['system-test']}
+        chal = ChalService(self.fake_db, self.fake_rs)
+        with patch.object(chal, 'update_subtask_result', new_callable=AsyncMock) as subtasks, patch.object(
+            chal, 'update_testdata_result', new_callable=AsyncMock,
+        ) as testdatas:
+            judge.inst.send = AsyncMock()
+            self.assertEqual(await self.spec.emit_chal(
+                self.fake_db, self.fake_rs, 100, 1, 42, 1, Compiler.GPP,
+                self.problem_config, ChalConst.NORMAL_PRI, include_system_test=False,
+            ), (None, None))
+            self.assertEqual(
+                [(c.args[1].subtask_id, c.args[1].state) for c in subtasks.await_args_list],
+                [(1, ChalConst.STATE_SKIPPED), (2, ChalConst.STATE_JE)],
+            )
+            self.assertEqual([c.args[1].testdata_id for c in testdatas.await_args_list], [1, 2, 3])
+            for call in subtasks.await_args_list + testdatas.await_args_list:
+                self.assertIs(call.kwargs['con'], self.fake_conn)
 
     @patch('services.judge.JudgeServerClusterService')
     @patch('os.path.isfile')

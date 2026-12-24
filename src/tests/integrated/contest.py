@@ -1007,7 +1007,29 @@ class FlexibleContestTimeTest(AsyncTest):
         await self._test_icpc_scoreboard()
         await self._test_edit_active_session_limits()
         await self._test_scoring_mode_changes()
+        await self._test_general_edit_preserves_new_members()
         await self._test_ioi_proset_score()
+
+    async def _test_general_edit_preserves_new_members(self):
+        start = datetime.datetime.now() + datetime.timedelta(hours=1)
+        config = self._config(
+            'preserve new members', start, start + datetime.timedelta(hours=2), 3600,
+        )
+        service = ContestService.inst
+        with AccountContext('admin@test', 'testtest') as admin:
+            contest_id = await self._create_contest(admin, config, acct_ids=(5,))
+            err, snapshot = await service.get_contest(contest_id)
+            self.assertIsNone(err)
+            await service.db.execute(
+                'INSERT INTO contest_users (contest_id, acct_id, status) VALUES ($1, $2, $3)',
+                contest_id, 6, UserStatus.APPROVED,
+            )
+            snapshot.name = 'renamed after registration'
+            await service.update_contest(None, snapshot, general_settings=True)
+            err, updated = await service.get_contest(contest_id)
+            self.assertIsNone(err)
+            self.assertEqual(updated.name, snapshot.name)
+            self.assertEqual(updated.user_list[6]['status'], UserStatus.APPROVED)
 
     async def _test_ioi_proset_score(self):
         now = datetime.datetime.now(datetime.UTC)

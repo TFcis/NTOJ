@@ -4,12 +4,6 @@ import json
 import unittest
 from unittest.mock import AsyncMock, patch
 
-import config
-
-# test_code installs the service layer's intentionally minimal config stub.
-if not hasattr(config, "BASE_URL"):
-    config.BASE_URL = "/"
-
 from handlers.contests.scoreboard import ContestScoreboardCallback
 from services.chal import Compiler
 from services.contest_scoreboard import (

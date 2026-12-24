@@ -11,8 +11,6 @@ from services.contests import (
     ContestMode,
     ContestTimeMode,
     RegMode,
-    UserStatus,
-    ProblemScoreType,
 )
 
 contest_manage_general_dispatcher = ActionDispatcher()
@@ -114,7 +112,6 @@ class ContestManageGeneralHandler(RequestHandler):
 
         self.contest.name = name
 
-        mode_changed = contest_mode != self.contest.contest_mode
         self.contest.contest_mode = contest_mode
         if contest_end <= contest_start:
             return self.error(("Eparam", "Contest end time should be later than start time"))
@@ -145,25 +142,6 @@ class ContestManageGeneralHandler(RequestHandler):
             else int((contest_end - contest_start).total_seconds())
         )
 
-        # NOTE: when registration mode change from approval to free, we should approval all account which waiting approval
-        if (
-            self.contest.reg_mode is RegMode.REG_APPROVAL
-            and reg_mode is RegMode.FREE_REG
-        ):
-            for acct_id, v in list(self.contest.user_list.items()):
-                if v["status"] == UserStatus.REQUESTED:
-                    self.contest.user_list[acct_id]["status"] = UserStatus.APPROVED
-                elif v["status"] == UserStatus.REJECTED:
-                    self.contest.user_list.pop(acct_id)
-
-        elif (
-            self.contest.reg_mode is RegMode.REG_APPROVAL
-            and reg_mode is RegMode.INVITED
-        ):
-            for acct_id, v in list(self.contest.user_list.items()):
-                if v["status"] in (UserStatus.REQUESTED, UserStatus.REJECTED):
-                    self.contest.user_list.pop(acct_id)
-
         self.contest.reg_mode = reg_mode
         if reg_mode is RegMode.INVITED:
             self.contest.reg_end = contest_end
@@ -183,16 +161,8 @@ class ContestManageGeneralHandler(RequestHandler):
         if self.contest.freeze_scoreboard_period != freeze_scoreboard_period:
             self.contest.freeze_scoreboard_period = freeze_scoreboard_period
 
-        if mode_changed:
-            score_type = ProblemScoreType.ICPC if contest_mode == ContestMode.ACM else ProblemScoreType.IOI2017
-            for problem in self.contest.pro_list.values():
-                problem["score_type"] = score_type
-
         await ContestService.inst.update_contest(
-            self.acct, self.contest, prolist_updated=mode_changed, userlist_updated=True
-        )
-        await ContestService.inst.invalidate_scoreboard_cache(
-            self.contest.contest_id
+            self.acct, self.contest, general_settings=True
         )
 
         await self.add_log(

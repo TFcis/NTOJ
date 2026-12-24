@@ -39,6 +39,10 @@ class BatchUpdateTest(AsyncTest):
                 'allow_submit': 'true',
             })
 
+            page = admin_session.get('manage/pro/updatelimit', params={'pro_id': 1})
+            self.assertEqual(page.status_code, 200)
+            self.assertIn('Judge Configuration', page.text)
+
             # Test updatelimit - missing default
             res = admin_session.post('manage/pro/updatelimit', data={
                 'reqtype': 'updatelimit',

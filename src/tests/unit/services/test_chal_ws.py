@@ -1,10 +1,14 @@
 import unittest
+import json
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
-from handlers.chal_ws import ChalStateCallback
-from services.chal import ChalService
+from handlers.chal_ws import ChalListStateCallback, ChalStateCallback
+from handlers.base import UnifiedWebSocketHandler
+from services.chal import ChalConst, ChalService, MessageType, TotalResult
 from services.contests import ChallengeResultStyle
+from services.user import UserService
 
 
 class TestChallengeWebSocketStyle(unittest.IsolatedAsyncioTestCase):
@@ -65,3 +69,28 @@ class TestChallengeWebSocketStyle(unittest.IsolatedAsyncioTestCase):
             )
         self.assertIsNone(hidden)
         self.assertEqual(visible, {"chal_id": 4, "state_count": {1: 1}})
+
+    async def test_list_snapshot_applies_contest_code_visibility(self):
+        channel = ChalListStateCallback()
+        self.challenge.acct_id = 8
+        total = TotalResult(ChalConst.STATE_CE, 0, 0, Decimal(0), "diagnostic", MessageType.TEXT)
+        service = SimpleNamespace(get_total_result=AsyncMock(return_value=(None, total)))
+        contest = SimpleNamespace(is_admin=lambda viewer: viewer.acct_id == 9)
+        access = SimpleNamespace(contest=contest)
+        conn = SimpleNamespace(rs=AsyncMock())
+        with patch.object(ChalService, "inst", service, create=True):
+            for acct_id in (8, 9, 10):
+                with self.subTest(acct_id=acct_id), patch(
+                    "handlers.chal_ws._challenge_view",
+                    return_value=(SimpleNamespace(acct_id=acct_id), None, access),
+                ):
+                    snapshot = json.loads(await channel.snapshot(conn, self.challenge))
+                    self.assertEqual(snapshot["state"], ChalConst.STATE_CE)
+                    self.assertEqual(snapshot["message"], "diagnostic" if acct_id in (8, 9) else "")
+
+    async def test_session_lookup_failure_is_retryable(self):
+        conn = SimpleNamespace(session_id="session", acct_id=1, close=Mock())
+        service = SimpleNamespace(info_sign=AsyncMock(side_effect=OSError("temporarily unavailable")))
+        with patch.object(UserService, "inst", service, create=True), self.assertLogs("tornado.application"):
+            self.assertFalse(await UnifiedWebSocketHandler.check_session(conn))
+        self.assertEqual(conn.close.call_args.kwargs["code"], 1011)

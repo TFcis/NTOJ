@@ -236,7 +236,9 @@ class UnifiedWebSocketHandler(tornado.websocket.WebSocketHandler):
         try:
             err, acct_id, _ = await UserService.inst.info_sign(self)
         except Exception:
-            err, acct_id = "Esign", None
+            tornado.log.app_log.exception("Could not verify WebSocket session")
+            self.close(code=1011, reason="Could not verify session")
+            return False
 
         if err or acct_id != self.acct_id:
             self.close(code=4000, reason="Session expired or revoked")

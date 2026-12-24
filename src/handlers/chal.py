@@ -5,6 +5,7 @@ from handlers.base import ActionDispatcher, RequestHandler, reqenv, require_perm
 from handlers.chal_ws import register_challenge_channels
 from handlers.contests.base import contest_require_permission
 from services.contest_access import ContestPermission
+from services.code import can_view_challenge_code
 from services.chal import (
     ChalService,
     ChalSearchingParamBuilder,
@@ -176,6 +177,9 @@ class ChalHandler(RequestHandler):
             f"Challenge - {chal.chal_id}",
             pro=pro,
             chal=chal,
+            can_view_message=await can_view_challenge_code(
+                self.rs, self.acct, chal.acct_id, chal.pro_id, self.contest,
+            ),
             contest=self.contest,
             rechal=rechal,
             testdata_to_subtasks=testdata_to_subtasks,

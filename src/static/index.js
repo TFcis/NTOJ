@@ -605,7 +605,6 @@ var index = new function() {
 
         ws.onopen = function() {
             if (that.ws !== ws) return;
-            ws_retry_delay = 1000;
             watch_websocket(ws, ws_heartbeat_timeout);
             for (const [channel, subscription] of ws_subscriptions) {
                 start_ws_subscription(ws, channel, subscription);
@@ -615,6 +614,7 @@ var index = new function() {
 
         ws.onmessage = function(event) {
             if (that.ws !== ws) return;
+            ws_retry_delay = 1000;
             watch_websocket(ws, ws_heartbeat_timeout);
             const {type, data} = JSON.parse(event.data);
             if (type === 'ping') {

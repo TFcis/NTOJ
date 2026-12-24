@@ -231,6 +231,7 @@ class ContestService:
                 contest.reg_mode = RegMode(contest.reg_mode)
                 contest.contest_mode = ContestMode(contest.contest_mode)
                 contest.contest_time_mode = ContestTimeMode(contest.contest_time_mode)
+                contest.allow_compilers = {Compiler(compiler) for compiler in contest.allow_compilers}
                 contest.contest_start = contest.contest_start
                 contest.contest_end = contest.contest_end
                 contest.reg_end = contest.reg_end
@@ -402,13 +403,21 @@ class ContestService:
         await self.invalidate_scoreboard_cache(contest.contest_id)
         return None, session
 
-    async def update_contest(self, acct: Account, contest: Contest, prolist_updated=False, userlist_updated=False):
+    async def update_contest(
+        self, acct: Account, contest: Contest, prolist_updated=False, userlist_updated=False,
+        *, general_settings=False,
+    ):
         from services.pro import ProConst
         error_group = []
 
         # update db
         async with self.db.acquire() as con:
             async with con.transaction():
+                if general_settings:
+                    previous = await con.fetchrow(
+                        "SELECT contest_mode, reg_mode FROM contest WHERE contest_id = $1 FOR UPDATE",
+                        contest.contest_id,
+                    )
                 result = await con.fetch(
                     '''
                         UPDATE "contest"
@@ -465,6 +474,31 @@ class ContestService:
                         contest.contest_end,
                         int(ContestSessionType.OFFICIAL),
                     )
+
+                if general_settings:
+                    if previous["contest_mode"] != contest.contest_mode:
+                        score_type = (
+                            ProblemScoreType.ICPC if contest.contest_mode == ContestMode.ACM
+                            else ProblemScoreType.IOI2017
+                        )
+                        await con.execute(
+                            "UPDATE contest_problem_joints SET score_type = $2 WHERE contest_id = $1",
+                            contest.contest_id, score_type,
+                        )
+
+                    if previous["reg_mode"] == RegMode.REG_APPROVAL and contest.reg_mode != RegMode.REG_APPROVAL:
+                        removed_statuses = [UserStatus.REJECTED]
+                        if contest.reg_mode == RegMode.FREE_REG:
+                            await con.execute(
+                                "UPDATE contest_users SET status = $2 WHERE contest_id = $1 AND status = $3",
+                                contest.contest_id, UserStatus.APPROVED, UserStatus.REQUESTED,
+                            )
+                        else:
+                            removed_statuses.append(UserStatus.REQUESTED)
+                        await con.execute(
+                            "DELETE FROM contest_users WHERE contest_id = $1 AND status = ANY($2)",
+                            contest.contest_id, removed_statuses,
+                        )
 
             if prolist_updated:
                 # Get existing problems to track operations
@@ -568,8 +602,8 @@ class ContestService:
                         contest.contest_id, list(removed_users)
                     )
 
-        if contest.contest_time_mode is ContestTimeMode.FLEXIBLE:
-            # Reload stored session ends instead of caching the request's old data.
+        if general_settings or contest.contest_time_mode is ContestTimeMode.FLEXIBLE:
+            # Reload stored sessions and membership instead of caching the request snapshot.
             await self.rs.hdel('contest', str(contest.contest_id))
             await self.invalidate_scoreboard_cache(contest.contest_id)
         else:
@@ -725,18 +759,38 @@ class ContestService:
             score_type = contest.pro_list[pro_id]["score_type"]
             if score_type == ProblemScoreType.ICPC:
                 assert contest.contest_mode == ContestMode.ACM
-                getter = self.get_icpc_scores
-            elif score_type == ProblemScoreType.IOI2017:
-                getter = self.get_ioi2017_scores
+                scores = await self.get_icpc_scores(contest.contest_id, pro_id, end_time, context)
             else:
-                assert score_type == ProblemScoreType.IOI2013
-                getter = self.get_ioi2013_scores
-            scores = await getter(contest.contest_id, pro_id, end_time, context)
+                results = await self._ioi_score_getter(score_type)(
+                    contest.contest_id, [pro_id], end_time, context,
+                )
+                scores = results.get(pro_id, {})
             if cacheable:
                 await self.rs.hset(cache_name, str(pro_id), packb(scores, default=self._encode_problem_score))
 
         if cacheable and contest.configured_session().is_ended():
             await self.rs.expire(cache_name, time=60 * 60)
+        return scores
+
+    def _ioi_score_getter(self, score_type: ProblemScoreType):
+        if score_type == ProblemScoreType.IOI2017:
+            return self.get_ioi2017_scores
+        assert score_type == ProblemScoreType.IOI2013
+        return self.get_ioi2013_scores
+
+    async def get_own_ioi_scores(self, contest, pro_ids, acct_id, end_time, context):
+        """Batch the visible problems by scoring rule without caching viewer-specific results."""
+        by_type = {}
+        for pro_id in pro_ids:
+            score_type = contest.pro_list[pro_id]["score_type"]
+            by_type.setdefault(score_type, []).append(pro_id)
+
+        scores = {}
+        for score_type, problems in by_type.items():
+            results = await self._ioi_score_getter(score_type)(
+                contest.contest_id, problems, end_time, context, acct_id=acct_id,
+            )
+            scores.update({pro_id: result[acct_id]["score"] for pro_id, result in results.items()})
         return scores
 
     async def get_icpc_scores(
@@ -882,9 +936,11 @@ class ContestService:
     async def get_ioi2013_scores(
         self,
         contest_id: int,
-        pro_id: int,
+        pro_ids: list[int],
         before_time: datetime.datetime,
         score_context: ContestScoreboardContext | None = None,
+        *,
+        acct_id: int | None = None,
     ) -> dict:
         score_context = score_context or ContestScoreboardContext.official()
         res = await self.db.fetch(
@@ -912,7 +968,8 @@ class ContestService:
             INNER JOIN account_windows
                 ON account_windows.acct_id = challenge.acct_id
             INNER JOIN "total_result"
-                ON "challenge"."contest_id" = $1 AND "challenge"."pro_id" = $2
+                ON "challenge"."contest_id" = $1 AND "challenge"."pro_id" = ANY($2)
+                AND ($10::bigint IS NULL OR challenge.acct_id = $10)
                 AND "challenge"."timestamp" >= account_windows.start_time
                 AND "challenge"."timestamp" < LEAST(account_windows.end_time, $3::timestamptz)
                 AND (
@@ -921,9 +978,10 @@ class ContestService:
                 )
                 AND "challenge"."chal_id" = "total_result"."chal_id"
             INNER JOIN "problem"
-            ON "problem"."pro_id" = $2
+            ON "problem"."pro_id" = "challenge"."pro_id"
         )
         SELECT
+            pro_id,
             acct_id,
             chal_id,
             rate AS score,
@@ -932,35 +990,23 @@ class ContestService:
         FROM ranked_challenges
         WHERE rank = 1
         ORDER BY acct_id;
-        ''', contest_id, pro_id, before_time,
+        ''', contest_id, pro_ids, before_time,
             int(score_context.session_type), int(ContestTimeMode.FLEXIBLE),
             int(UserStatus.APPROVED), int(UserStatus.ADMIN),
             score_context.use_stored_sessions,
-            score_context.visible_elapsed,
+            score_context.visible_elapsed, acct_id,
         )
 
-        if len(res) == 0:
-            return {}
-
-        scores = {
-            acct_id: {
-                'acct_id': acct_id,
-                'chal_id': chal_id,
-                'score': score,
-                'timestamp': timestamp,
-                'fail_cnt': fail_cnt
-            }
-            for acct_id, chal_id, score, timestamp, fail_cnt in res
-        }
-
-        return scores
+        return self._group_ioi_scores(res)
 
     async def get_ioi2017_scores(
         self,
         contest_id: int,
-        pro_id: int,
+        pro_ids: list[int],
         before_time: datetime.datetime,
         score_context: ContestScoreboardContext | None = None,
+        *,
+        acct_id: int | None = None,
     ) -> dict:
         score_context = score_context or ContestScoreboardContext.official()
         res = await self.db.fetch(f'''
@@ -971,6 +1017,8 @@ class ContestService:
             INNER JOIN account_windows
                 ON account_windows.acct_id = challenge.acct_id
             WHERE challenge.contest_id = $1
+              AND challenge.pro_id = ANY($2)
+              AND ($10::bigint IS NULL OR challenge.acct_id = $10)
               AND challenge.timestamp >= account_windows.start_time
               AND challenge.timestamp < LEAST(account_windows.end_time, $3::timestamptz)
               AND (
@@ -981,7 +1029,7 @@ class ContestService:
         problem_tests AS (
             SELECT pro_id, subtask_id
             FROM subtask_config
-            WHERE pro_id = $2
+            WHERE pro_id = ANY($2)
         ),
         individual_test_results AS (
             SELECT
@@ -993,7 +1041,7 @@ class ContestService:
                 cc.timestamp
             FROM problem_tests pt
             JOIN subtask_result t ON pt.pro_id = t.pro_id AND pt.subtask_id = t.subtask_id
-            JOIN contest_challenges cc ON t.chal_id = cc.chal_id
+            JOIN contest_challenges cc ON t.chal_id = cc.chal_id AND pt.pro_id = cc.pro_id
         ),
         ranked_results AS (
             SELECT
@@ -1038,6 +1086,7 @@ class ContestService:
             GROUP BY ar.acct_id, ar.pro_id
         )
         SELECT
+            ar.pro_id,
             ar.acct_id,
             ar.last_chal_id AS chal_id,
             ROUND(ar.total_rate, problem.rate_precision) AS score,
@@ -1046,25 +1095,24 @@ class ContestService:
         FROM aggregated_results ar
         JOIN challenge_counts cc ON ar.acct_id = cc.acct_id AND ar.pro_id = cc.pro_id
         JOIN account a ON ar.acct_id = a.acct_id
-        INNER JOIN problem ON problem.pro_id = $2
+        INNER JOIN problem ON problem.pro_id = ar.pro_id
         ORDER BY ar.acct_id, ar.pro_id;
-        ''', contest_id, pro_id, before_time,
+        ''', contest_id, pro_ids, before_time,
             int(score_context.session_type), int(ContestTimeMode.FLEXIBLE),
             int(UserStatus.APPROVED), int(UserStatus.ADMIN),
-            score_context.use_stored_sessions, score_context.visible_elapsed)
+            score_context.use_stored_sessions, score_context.visible_elapsed, acct_id)
 
-        if len(res) == 0:
-            return {}
+        return self._group_ioi_scores(res)
 
-        scores = {
-            acct_id: {
+    @staticmethod
+    def _group_ioi_scores(rows):
+        scores = {}
+        for pro_id, acct_id, chal_id, score, timestamp, fail_cnt in rows:
+            scores.setdefault(pro_id, {})[acct_id] = {
                 'acct_id': acct_id,
                 'chal_id': chal_id,
                 'score': score,
                 'timestamp': timestamp,
                 'fail_cnt': fail_cnt
             }
-            for acct_id, chal_id, score, timestamp, fail_cnt in res
-        }
-
         return scores
