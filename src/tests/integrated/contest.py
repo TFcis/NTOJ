@@ -57,7 +57,7 @@ class ContestTest(AsyncTest):
             self.assertEqual(contest.name, 'contest 1')
 
             # update general
-            now = datetime.datetime.now()
+            now = datetime.datetime.now(datetime.UTC)
             contest_start = now + datetime.timedelta(days=1)
             contest_end = now + datetime.timedelta(days=4)
             reg_end = now + datetime.timedelta(days=1) - datetime.timedelta(hours=8)
@@ -1311,7 +1311,7 @@ class FlexibleContestTimeTest(AsyncTest):
         self.assertAPIReturnSuccess(res.text)
 
     async def _test_configuration_and_start_boundaries(self):
-        now = datetime.datetime.now()
+        now = datetime.datetime.now(datetime.UTC)
         upcoming_config = self._config(
             'flexible start boundaries',
             now + datetime.timedelta(hours=1),
@@ -1421,7 +1421,7 @@ class FlexibleContestTimeTest(AsyncTest):
             self._scoreboard(user_session, contest_id)
 
     async def _test_access_and_session_lifecycle(self):
-        now = datetime.datetime.now()
+        now = datetime.datetime.now(datetime.UTC)
         hard_end = now + datetime.timedelta(minutes=5)
         config = self._config(
             'flexible access lifecycle',
@@ -1563,7 +1563,7 @@ class FlexibleContestTimeTest(AsyncTest):
         self.assertEqual((row['end_time'] - row['start_time']).total_seconds(), 1800)
 
     async def _test_ioi_scoreboard_and_cache(self):
-        now = datetime.datetime.now()
+        now = datetime.datetime.now(datetime.UTC)
         config = self._config(
             'flexible IOI scoreboard',
             now - datetime.timedelta(minutes=1),
@@ -1779,7 +1779,7 @@ class FlexibleContestTimeTest(AsyncTest):
             self.assertEqual(scores[6]['total_score'], 70)
 
     async def _test_icpc_scoreboard(self):
-        now = datetime.datetime.now()
+        now = datetime.datetime.now(datetime.UTC)
         config = self._config(
             'flexible ICPC scoreboard',
             now - datetime.timedelta(minutes=1),

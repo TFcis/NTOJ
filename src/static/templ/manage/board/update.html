@@ -1,64 +1,27 @@
 {% extends '../manage.html' %}
 {% block head %}
-{% import config %}
-<script src="https://cdn.jsdelivr.net/npm/@eonasdan/tempus-dominus@6.9.4/dist/js/tempus-dominus.min.js"></script>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@eonasdan/tempus-dominus@6.9.4/dist/css/tempus-dominus.min.css" crossorigin="anonymous">
-
-<style>
-    .svg-inline--fa {
-        display: var(--fa-display, inline-block);
-        height: 1em;
-    }
-</style>
 
 <script type="text/javascript">
-    var start_date_picker = null;
-    var end_date_picker = null;
     function init() {
-        const option_template = {
-            display: {
-                calendarWeeks: true,
-            },
-
-            localization: {
-                locale: 'zh-tw',
-                format: 'yyyy/MM/dd HH:mm',
-                hourCycle: 'h23',
-            },
-        };
-        let options = structuredClone(option_template);
-        options.defaultDate = new Date("{{ board['start'].astimezone(config.TIMEZONE).strftime('%Y/%m/%d %H:%M') }}");
-        start_date_picker = new tempusDominus.TempusDominus(document.getElementById('datepickerStart'), options);
-
-        options = structuredClone(option_template);
-        options.defaultDate = new Date("{{ board['end'].astimezone(config.TIMEZONE).strftime('%Y/%m/%d %H:%M') }}");
-        end_date_picker = new tempusDominus.TempusDominus(document.getElementById('datepickerEnd'), options);
-
         let j_form = $("#form");
         let re = /^(\d+(-\d+)?)(\s*,\s*\d+(-\d+)?)*$/;
         let board_id = "{{ board_id }}";
 
         j_form.find("#update").on('click', (event) => {
-            let start_time = null, end_time = null;
             let name = j_form.find("#name").val();
             let status = j_form.find("#status").val();
             let pro_list = j_form.find("#pro_list").val();
             let acct_list = j_form.find("#acct_list").val();
 
-            start_time = start_date_picker.viewDate;
+            const start_time = $("#datepickerStartInput").val();
             if (start_time == '') {
                 index.show_notify_dialog("Start time cannot be empty", index.DIALOG_TYPE.warning);
                 return;
             }
 
-            end_time = end_date_picker.viewDate;
+            const end_time = $("#datepickerEndInput").val();
             if (end_time == '') {
                 index.show_notify_dialog("End time cannot be empty", index.DIALOG_TYPE.warning);
-                return;
-            }
-
-            if (start_time >= end_time) {
-                index.show_notify_dialog("End time must be later than start time", index.DIALOG_TYPE.warning);
                 return;
             }
 
@@ -77,8 +40,8 @@
                 board_id: board_id,
                 name: name,
                 status: status,
-                start: start_time.toISOString(),
-                end: end_time.toISOString(),
+                start: start_time,
+                end: end_time,
                 pro_list: pro_list,
                 acct_list: acct_list,
             }, function(res) {
@@ -114,15 +77,9 @@
             index.go(`{{ url('/manage/board/') }}`)
         });
     }
-
-    function destroy() {
-        start_date_picker.dispose();
-        end_date_picker.dispose();
-    }
 </script>
 {% end %}
 {% block content %}
-{% import config %}
 {% from services.board import BoardConst %}
 {% from utils.numeric import merge_list_to_str %}
 
@@ -141,21 +98,12 @@
         </div>
 
         <div class="mb-1">
-            <label for="#datepickerStartInput" class="form-label">Start Time</label>
-            <div id="datepickerStart" class="input-group">
-                <input id="datepickerStartInput" type="text" class="form-control">
-                <span class="input-group-text" data-td-target="#datepickerStart" data-td-toggle="datepickerStart">
-                    <svg class="svg-inline--fa fa-calendar" aria-hidden="true" focusable="false" data-prefix="fas" data-icon="calendar" role="img" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512" data-fa-i2svg=""><path fill="currentColor" d="M96 32V64H48C21.5 64 0 85.5 0 112v48H448V112c0-26.5-21.5-48-48-48H352V32c0-17.7-14.3-32-32-32s-32 14.3-32 32V64H160V32c0-17.7-14.3-32-32-32S96 14.3 96 32zM448 192H0V464c0 26.5 21.5 48 48 48H400c26.5 0 48-21.5 48-48V192z"></path></svg><!-- <span class="fa-solid fa-calendar"></span> Font Awesome fontawesome.com -->
-                </span>
-            </div>
+            <div class="form-text">Time zone: {{ display_timezone }}</div>
+            <label for="datepickerStartInput" class="form-label">Start Time</label>
+            <input id="datepickerStartInput" type="datetime-local" step="1" class="form-control" value="{{ datetime_input(board['start'], display_timezone) }}">
 
-            <label for="#datepickerEnd" class="form-label">End Time</label>
-            <div id="datepickerEnd" class="input-group">
-                <input id="datepickerEndInput" type="text" class="form-control">
-                <span class="input-group-text" data-td-target="#datepickerEnd" data-td-toggle="datepickerEnd">
-                    <svg class="svg-inline--fa fa-calendar" aria-hidden="true" focusable="false" data-prefix="fas" data-icon="calendar" role="img" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512" data-fa-i2svg=""><path fill="currentColor" d="M96 32V64H48C21.5 64 0 85.5 0 112v48H448V112c0-26.5-21.5-48-48-48H352V32c0-17.7-14.3-32-32-32s-32 14.3-32 32V64H160V32c0-17.7-14.3-32-32-32S96 14.3 96 32zM448 192H0V464c0 26.5 21.5 48 48 48H400c26.5 0 48-21.5 48-48V192z"></path></svg><!-- <span class="fa-solid fa-calendar"></span> Font Awesome fontawesome.com -->
-                </span>
-            </div>
+            <label for="datepickerEndInput" class="form-label">End Time</label>
+            <input id="datepickerEndInput" type="datetime-local" step="1" class="form-control" value="{{ datetime_input(board['end'], display_timezone) }}">
         </div>
 
         <div class="mb-1">

@@ -15,4 +15,4 @@
 
 <h2>{{bulletin['title']}}</h2>
 <div id="content"></div>
-<h5>Author: {{bulletin['name']}}, {{ bulletin['timestamp'].astimezone(config.TIMEZONE).strftime('%Y-%m-%d %H:%M:%S') }}</h5>
+<h5>Author: {{bulletin['name']}}, {{ bulletin['timestamp'].astimezone(display_timezone).strftime('%Y-%m-%d %H:%M:%S') }}</h5>

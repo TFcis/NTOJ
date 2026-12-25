@@ -79,7 +79,7 @@
     {% if is_in_contest %}
         {% if contest.contest_time_mode is ContestTimeMode.FLEXIBLE %}
           {% if contest_access.is_participant and contest_session.activated and not contest_session.is_ended() %}
-            var flexible_end = new Date("{{ contest_session.end_time }}");
+            var flexible_end = new Date("{{ as_utc(contest_session.end_time).isoformat() }}");
             var flexible_session_ended = false;
             function flexibleSessionTimer() {
               if (!flexible_session_ended && new Date() >= flexible_end) {
@@ -91,8 +91,8 @@
             }
             setInterval(flexibleSessionTimer, 1000);
           {% elif contest_access.is_participant and not contest_session.activated and not contest.configured_session().is_ended() %}
-            var flexible_available = new Date("{{ contest.contest_start }}");
-            var flexible_hard_end = new Date("{{ contest.contest_end }}");
+            var flexible_available = new Date("{{ as_utc(contest.contest_start).isoformat() }}");
+            var flexible_hard_end = new Date("{{ as_utc(contest.contest_end).isoformat() }}");
             var availability_announced = new Date() >= flexible_available;
             var availability_ended = false;
             function flexibleAvailabilityTimer() {
@@ -112,8 +112,8 @@
             setInterval(flexibleAvailabilityTimer, 1000);
           {% end %}
         {% elif not contest_session.is_ended() %}
-            var contest_start = new Date("{{ contest_session.start_time }}");
-            var contest_end = new Date("{{ contest_session.end_time }}");
+            var contest_start = new Date("{{ as_utc(contest_session.start_time).isoformat() }}");
+            var contest_end = new Date("{{ as_utc(contest_session.end_time).isoformat() }}");
             var started = false, ended = false;
             function timer1() {
                 let cur_time = new Date();

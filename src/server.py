@@ -95,6 +95,7 @@ if __name__ == "__main__":
             user=config.DBUSER_OJ,
             password=config.DBPW_OJ,
             host=config.DBHOST_OJ,
+            server_settings={"timezone": "UTC"},
         )
 
     db: asyncpg.Pool = tornado.ioloop.IOLoop.current().run_sync(get_db_connection_pool)

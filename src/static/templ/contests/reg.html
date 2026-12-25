@@ -78,7 +78,7 @@
         <div class="mb-1 text-center">
             <label class="form-label">Status: {{ status }}</label>
             {% if contest.reg_mode is not RegMode.INVITED %}
-            <label class="form-label">Registration End: {{ contest.reg_end.astimezone(config.TIMEZONE).strftime("%Y-%m-%d %H:%M:%S") }}</label>
+            <label class="form-label">Registration End: {{ contest.reg_end.astimezone(display_timezone).strftime("%Y-%m-%d %H:%M:%S") }}</label>
             {% end %}
 
             {% set now = datetime.datetime.now(datetime.UTC) %}

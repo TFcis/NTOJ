@@ -1,11 +1,11 @@
 import json
 
-import config
 from services.contests import ContestService
 from services.user import UserService
 from handlers.base import RequestHandler, UnifiedWebSocketHandler, reqenv, ActionDispatcher
 from handlers.contests.base import contest_require_permission
 from services.contest_access import ContestPermission
+from utils.timezone import as_utc
 
 SUBJECT_MIN = 1
 SUBJECT_MAX = 50
@@ -283,9 +283,7 @@ class ContestManageAnnounceHandler(RequestHandler):
                     "type": "popup-announce",
                     "subject": announce["subject"],
                     "content": announce["content"],
-                    "timestamp": announce["timestamp"]
-                    .astimezone(config.TIMEZONE)
-                    .strftime("%Y-%m-%d %H:%M:%S"),
+                    "timestamp": as_utc(announce["timestamp"]).isoformat(),
                 }
             ),
         )

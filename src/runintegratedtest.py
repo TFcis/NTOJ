@@ -66,7 +66,11 @@ def m(event):
     httpsock = tornado.netutil.bind_sockets(TestConfig.PORT)
 
     async def f():
-        return await asyncpg.create_pool(database=TestConfig.DBNAME_OJ, user=TestConfig.DBUSER_OJ, password=TestConfig.DBPW_OJ, host=TestConfig.DBHOST_OJ)
+        return await asyncpg.create_pool(
+            database=TestConfig.DBNAME_OJ, user=TestConfig.DBUSER_OJ,
+            password=TestConfig.DBPW_OJ, host=TestConfig.DBHOST_OJ,
+            server_settings={"timezone": "UTC"},
+        )
 
     db2: asyncpg.Pool = tornado.ioloop.IOLoop.current().run_sync(f)
     pool2 = aioredis.ConnectionPool.from_url(
@@ -137,6 +141,7 @@ if __name__ == "__main__":
             password=TestConfig.DBPW_OJ,
             host=TestConfig.DBHOST_OJ,
             loop=testing_loop,
+            server_settings={"timezone": "UTC"},
         )
     )
 

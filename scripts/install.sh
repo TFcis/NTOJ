@@ -62,9 +62,7 @@ if [ -z "${SITE_DESC}" ]; then
     SITE_DESC="臺南一中資訊社自架的 OJ，主要包含高一排名賽、臺南一中校內賽、寒暑訓練習賽等題目，還會不定時舉辦比賽"
 fi
 
-if [ -z $TIMEDELTA ]; then
-    TIMEDELTA=8
-fi
+TIMEZONE=${TIMEZONE:-Asia/Taipei}
 
 if [ ! -d $INSTALL_DIR ]; then
     echo "$INSTALL_DIR does not exist."
@@ -119,7 +117,7 @@ PGPASSWORD=${DB_PASSWORD} sudo -u postgres psql -U ${DB_USERNAME} -d ${DB_NAME} 
 sudo rm /var/lib/postgresql/oj.sql
 
 # Install Python3 & Poetry
-sudo apt install -y python3 python3-pip dos2unix curl
+sudo apt install -y python3 python3-pip dos2unix curl tzdata
 curl -sSL https://install.python-poetry.org | python3 -
 
 # NTOJ
@@ -142,9 +140,10 @@ cd ${INSTALL_DIR}/ntoj/
 COOKIE_SEC=$(head -c 32 /dev/urandom | xxd -ps -c 128)
 UNLOCK_PWD=$($HOME/.local/bin/poetry run python3 ${CURRENT_PWD}/get_unlock_pwd.py <<<${UNLOCK_PASSWORD})
 SITE_DESC_LITERAL=$(python3 -c 'import sys; print(repr(sys.argv[1]))' "${SITE_DESC}")
+TIMEZONE_LITERAL=$(python3 -c 'import sys; from zoneinfo import ZoneInfo; print(repr(ZoneInfo(sys.argv[1]).key))' "${TIMEZONE}")
 cat <<EOF | tee ${INSTALL_DIR}/ntoj/config.py >/dev/null
-import datetime
-TIMEZONE   = datetime.timezone(datetime.timedelta(hours=${TIMEDELTA}))
+from zoneinfo import ZoneInfo
+TIMEZONE   = ZoneInfo(${TIMEZONE_LITERAL})
 PORT       = '${PORT}'
 REDIS_DB   = '${REDIS_DB}'
 REDIS_DB   = '${REDIS_HOST}'

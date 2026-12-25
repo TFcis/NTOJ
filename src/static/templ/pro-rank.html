@@ -64,7 +64,7 @@
                         <td>{{ chal['rate'] }}</td>
                         <td>{{ chal['time'] }}</td>
                         <td>{{ chal['memory'] }}</td>
-                        <td>{{ chal['timestamp'].astimezone(config.TIMEZONE).strftime('%Y-%m-%d %H:%M:%S') }}</td>
+                        <td>{{ chal['timestamp'].astimezone(display_timezone).strftime('%Y-%m-%d %H:%M:%S') }}</td>
                         </tr>
                     {% end %}
                 </tbody>

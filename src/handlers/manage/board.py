@@ -1,30 +1,23 @@
-import datetime
-
 from handlers.base import ActionDispatcher, RequestHandler, reqenv, require_permission
 from services.board import BoardService
 from services.user import UserConst
 from utils.numeric import parse_str_to_list
+from utils.timezone import parse_datetime
 
 
 board_dispatcher = ActionDispatcher()
 
 
-def trantime(time):
-    if time == '':
-        time = None
-
-    else:
-        try:
-            time = datetime.datetime.strptime(time, '%Y-%m-%dT%H:%M:%S.%fZ')
-            time = time.replace(tzinfo=datetime.timezone.utc)
-
-        except ValueError:
-            return ('Eparam', 'Invalid time'), None
-
-    return None, time
-
-
 class ManageBoardHandler(RequestHandler):
+    def _read_window(self, previous=None):
+        previous = previous or {}
+        zone = self.display_timezone
+        start = parse_datetime(self.get_argument('start'), zone, previous=previous.get('start'))
+        end = parse_datetime(self.get_argument('end'), zone, previous=previous.get('end'))
+        if start >= end:
+            raise ValueError("End time must be later than start time")
+        return start, end
+
     @reqenv
     @require_permission(UserConst.ACCTTYPE_KERNEL)
     async def get(self, page=None):
@@ -61,16 +54,10 @@ class ManageBoardHandler(RequestHandler):
         except ValueError:
             return self.error(('Eparam', 'Invalid status'))
         name = self.get_argument('name')
-        start = self.get_argument('start')
-        end = self.get_argument('end')
-
-        err, start = trantime(start)
-        if err:
-            return self.error(err)
-
-        err, end = trantime(end)
-        if err:
-            return self.error(err)
+        try:
+            start, end = self._read_window()
+        except ValueError as exc:
+            return self.error(('Eparam', str(exc)))
 
         acct_list = parse_str_to_list(self.get_argument('acct_list'))
         pro_list = parse_str_to_list(self.get_argument('pro_list'))
@@ -104,15 +91,13 @@ class ManageBoardHandler(RequestHandler):
         except ValueError:
             return self.error(('Eparam', 'Invalid status'))
         name = self.get_argument('name')
-        start = self.get_argument('start')
-        end = self.get_argument('end')
-        err, start = trantime(start)
+        err, board = await BoardService.inst.get_board(board_id)
         if err:
             return self.error(err)
-
-        err, end = trantime(end)
-        if err:
-            return self.error(err)
+        try:
+            start, end = self._read_window(board)
+        except ValueError as exc:
+            return self.error(('Eparam', str(exc)))
 
         acct_list = parse_str_to_list(self.get_argument('acct_list'))
         pro_list = parse_str_to_list(self.get_argument('pro_list'))

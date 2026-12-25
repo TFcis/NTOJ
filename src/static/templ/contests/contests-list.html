@@ -32,8 +32,8 @@
                         {% for contest in contest_list %}
                             <tr>
                                 <th scope="row"><a href="{{ url(f'/contests/{ contest['contest_id'] }/info/') }}">{{ contest['name'] }}</a></th>
-                                <td>{{ contest['contest_start'].astimezone(config.TIMEZONE).strftime("%Y-%m-%d %H:%M") }}</td>
-                                <td>{{ contest['contest_end'].astimezone(config.TIMEZONE).strftime("%Y-%m-%d %H:%M") }}</td>
+                                <td>{{ contest['contest_start'].astimezone(display_timezone).strftime("%Y-%m-%d %H:%M") }}</td>
+                                <td>{{ contest['contest_end'].astimezone(display_timezone).strftime("%Y-%m-%d %H:%M") }}</td>
                                 <td>{% if contest['contest_time_mode'] is ContestTimeMode.FLEXIBLE %}{{ datetime.timedelta(seconds=contest['contest_duration']) }}{% else %}{{ contest['contest_end'] - contest['contest_start'] }}{% end %}</td>
                                 <td>{{ ContestMode(int(contest['contest_mode'])).name }}</td>
                                 <td>{{ ContestTimeMode(int(contest['contest_time_mode'])).name.capitalize() }}</td>

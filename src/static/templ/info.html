@@ -88,7 +88,7 @@
               <span class="fs-4">{{ bulletin['title'] }}</span>
             </a>
           </td>
-          <td><span>{{ bulletin['timestamp'].astimezone(config.TIMEZONE).strftime('%Y-%m-%d') }}</span></td>
+          <td><span>{{ bulletin['timestamp'].astimezone(display_timezone).strftime('%Y-%m-%d') }}</span></td>
           <td><span><a href="{{ url(f'/acct/{ bulletin['acct_id'] }/') }}">{{ bulletin['name'] }}</a></span></td>
         </tr>
       {% end %}

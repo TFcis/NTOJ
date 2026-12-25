@@ -16,6 +16,7 @@ from services.contest_session import ContestSession
 from services.contests import ContestService, Contest
 from services.user import UserService, Account
 import utils.htmlgen
+from utils.timezone import as_utc, datetime_input, display_timezone
 
 base_url = config.BASE_URL.removesuffix("/")
 
@@ -23,6 +24,8 @@ TEMPLATE_NAMESPACE = {
     "gen_page_title": utils.htmlgen.gen_page_title,
     "markdown_escape": utils.htmlgen.markdown_escape,
     "url": lambda path: base_url + path,
+    "datetime_input": datetime_input,
+    "as_utc": as_utc,
 }
 
 
@@ -102,11 +105,15 @@ class RequestHandler(tornado.web.RequestHandler):
         # TODO: need title
         self.finish(json.dumps({"status": err[0], "data": err[1]}, cls=encoder))
 
+    @property
+    def display_timezone(self) -> datetime.tzinfo:
+        return display_timezone(getattr(self.acct, "timezone", ""), getattr(config, "TIMEZONE", datetime.UTC))
+
     async def render(self, templ, title: str | None ='', **kwargs):
         class _encoder(json.JSONEncoder):
             def default(self, o):
                 if isinstance(o, datetime.datetime):
-                    return o.isoformat()
+                    return as_utc(o).isoformat()
 
                 else:
                     return json.JSONEncoder.default(self, o)
@@ -115,6 +122,7 @@ class RequestHandler(tornado.web.RequestHandler):
         kwargs["base_url"] = self.base_url
         kwargs["contest_session"] = self.contest_session
         kwargs["contest_access"] = self.contest_access
+        kwargs["display_timezone"] = self.display_timezone
 
         if title is not None:
             title_header = utils.htmlgen.gen_page_title(title, config.SITE_TITLE)

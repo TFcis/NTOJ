@@ -13,7 +13,7 @@ services:
       args:
         DB_PASSWORD: ${DB_PASSWORD:?Missing DB_PASSWORD. Maybe .env setting error or .env file not found. Please check .env file or install guide to fix problem.}
         UNLOCK_PASSWORD: ${UNLOCK_PASSWORD:?Missing UNLOCK_PASSWORD. Maybe .env setting error or .env file not found. Please check .env file or install guide to fix problem.}
-        TIMEDELTA: ${TIMEDELTA:?Missing TIMEDELTA. Maybe .env setting error or .env file not found. Please check .env file or install guide to fix problem.}
+        TIMEZONE: ${TIMEZONE:?Missing TIMEZONE. Maybe .env setting error or .env file not found. Please check .env file or install guide to fix problem.}
         SITE_TITLE: ${SITE_TITLE:?Missing SITE_TITLE. Maybe .env setting error or .env file not found. Please check .env file or install guide to fix problem.}
         SITE_DESC:
         ADMIN_NAME: ${ADMIN_NAME:?Missing ADMIN_NAME. Maybe .env setting error or .env file not found. Please check .env file or install guide to fix problem.}

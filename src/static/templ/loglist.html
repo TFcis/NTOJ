@@ -48,7 +48,7 @@
                                     <span class="text-muted">N/A</span>
                                 {% end %}
                             </td>
-                            <td>{{ log['timestamp'].astimezone(config.TIMEZONE) }}</td>
+                            <td>{{ log['timestamp'].astimezone(display_timezone) }}</td>
                         </tr>
                     {% end %}
                     </tbody>

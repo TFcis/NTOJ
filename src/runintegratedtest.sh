@@ -26,8 +26,8 @@ fi
 
 if [ -f docker-dev ]; then
     cat <<EOF >config.py
-import datetime
-TIMEZONE          = datetime.timezone(datetime.timedelta(hours=+8))
+from zoneinfo import ZoneInfo
+TIMEZONE          = ZoneInfo('Asia/Taipei')
 PORT              = 5501
 REDIS_DB          = 2
 REDIS_HOST        = 'cache'
@@ -52,8 +52,8 @@ BASE_URL = '/'
 EOF
 else
 cat <<EOF >config.py
-import datetime
-TIMEZONE          = datetime.timezone(datetime.timedelta(hours=+8))
+from zoneinfo import ZoneInfo
+TIMEZONE          = ZoneInfo('Asia/Taipei')
 PORT              = 5501
 REDIS_DB          = 2
 REDIS_HOST        = 'localhost'

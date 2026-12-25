@@ -3,13 +3,14 @@ import logging
 import datetime
 import decimal
 from dataclasses import is_dataclass, asdict
+from utils.timezone import as_utc
 
 logger = logging.getLogger("tornado.application")
 
 class _Encoder(json.JSONEncoder):
     def default(self, o):
         if isinstance(o, datetime.datetime):
-            return o.isoformat(timespec="seconds")
+            return as_utc(o).isoformat(timespec="seconds")
 
         if is_dataclass(o):
             logger.warning(f"Serializing dataclass {o} using asdict()")

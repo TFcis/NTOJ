@@ -164,7 +164,7 @@
       board.scrollLeft = board_old_scroll_left
     }
   }, 50);
-  var end = new Date('{{ end }}').getTime();
+  var end = new Date('{{ as_utc(end).isoformat() }}').getTime();
   var j_contest = $('#contest');
 
   function GetCount() {

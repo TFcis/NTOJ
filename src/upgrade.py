@@ -12,7 +12,7 @@ with tempfile.TemporaryDirectory() as working_path:
     if not os.path.exists('service-bak'):
         os.mkdir('service-bak')
 
-    bak_dir = f'service-bak/{datetime.datetime.now().isoformat()}'
+    bak_dir = f'service-bak/{datetime.datetime.now(datetime.UTC).isoformat()}'
     if not os.path.exists(bak_dir):
         os.mkdir(bak_dir)
 

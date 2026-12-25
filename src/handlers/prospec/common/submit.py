@@ -349,7 +349,7 @@ class ProblemSubmitHandler(RequestHandler):
         if contest:
             await self.rs.sadd(name, crc32)
             await self.rs.expire(
-                name, time=(contest.contest_end - contest.contest_start)
+                name, time=contest.configured_session().duration
             )
 
         return None
