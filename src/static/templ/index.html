@@ -1,11 +1,19 @@
 <!DOCTYPE html>
-<html>
+<html prefix="og: https://ogp.me/ns#">
+{% import config %}
 {% from services.contests import ContestTimeMode %}
 {% from services.contest_access import ContestPermission %}
 {% from services.chal import ChalConst %}
 
 <head>
-  <title>New TNFSH Online Judge</title>
+  <title>{{ config.SITE_TITLE }}</title>
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="{{ og['title'] }}">
+  <meta property="og:description" content="{{ og['description'] }}">
+  <meta property="og:site_name" content="{{ og['site_name'] }}">
+  <meta property="og:url" content="{{ og['url'] }}">
+  <meta property="og:image" content="{{ og['image'] }}">
+  <meta property="og:image:alt" content="{{ og['image_alt'] }}">
 
   <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no">
   <meta name="language" content="tw">

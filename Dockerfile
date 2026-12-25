@@ -38,6 +38,7 @@ DBHOST_OJ  = 'db'\n\
 DBPW_OJ    = 'ntoj'\n\
 COOKIE_SEC = '${COOKIE_SEC}'\n\
 SITE_TITLE = 'NTOJ-Dev'\n\
+SITE_DESC  = '臺南一中資訊社自架的 OJ，主要包含高一排名賽、臺南一中校內賽、寒暑訓練習賽等題目，還會不定時舉辦比賽'\n\
 can_see_code_user = [1]\n\
 unlock_pwd = ${UNLOCK_PASSWORD_PROCESSED}\n\
 JUDGE_SERVER_LIST = [{'name': 'NTOJ Judge Rewrite (Docker Compose)', 'url': 'ws://judge:2502/judge', 'codes_path': '/code', 'problems_path': '/problem'}]\n\
@@ -91,6 +92,7 @@ ARG DB_PASSWORD
 ARG UNLOCK_PASSWORD
 ARG TIMEDELTA
 ARG SITE_TITLE
+ARG SITE_DESC="臺南一中資訊社自架的 OJ，主要包含高一排名賽、臺南一中校內賽、寒暑訓練習賽等題目，還會不定時舉辦比賽"
 ARG ADMIN_NAME
 ARG ADMIN_MAIL
 ARG ADMIN_PASSWORD
@@ -99,6 +101,7 @@ ENV DB_CONTAINER_NAME=release-db
 
 RUN UNLOCK_PASSWORD_PROCESSED=$(echo "${UNLOCK_PASSWORD}" | python3 scripts/get_unlock_pwd.py) \
 && COOKIE_SEC=$(python3 -c "import sys; print(open('/dev/urandom','rb').read(32).hex())") \
+&& SITE_DESC_LITERAL=$(python3 -c 'import sys; print(repr(sys.argv[1]))' "${SITE_DESC}") \
 && rm -rf tests \
 && rm runintegratedtest.sh runintegratedtest.py \
 && rm rununittest.sh rununittest.py upgrade.py \
@@ -119,6 +122,7 @@ unlock_pwd = ${UNLOCK_PASSWORD_PROCESSED}\n\
 JUDGE_SERVER_LIST = [{'name': 'NTOJ Judge Rewrite (Docker Compose)', 'url': 'ws://release-judge:2502/judge', 'codes_path': '/code', 'problems_path': '/problem'}]\n\
 BASE_URL = '${BASE_URL}'"\
 > config-tmp.py \
+&& printf 'SITE_DESC = %s\n' "${SITE_DESC_LITERAL}" >> config-tmp.py \
 && echo -e "DB_PASSWORD=${DB_PASSWORD}\n\
 ADMIN_NAME=${ADMIN_NAME}\n\
 ADMIN_MAIL=${ADMIN_MAIL}\n\

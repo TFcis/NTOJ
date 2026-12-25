@@ -58,6 +58,10 @@ if [ -z "${SITE_TITLE}" ]; then
     SITE_TITLE="New TNFSH Online Judge"
 fi
 
+if [ -z "${SITE_DESC}" ]; then
+    SITE_DESC="臺南一中資訊社自架的 OJ，主要包含高一排名賽、臺南一中校內賽、寒暑訓練習賽等題目，還會不定時舉辦比賽"
+fi
+
 if [ -z $TIMEDELTA ]; then
     TIMEDELTA=8
 fi
@@ -137,6 +141,7 @@ sudo apt -y install xxd
 cd ${INSTALL_DIR}/ntoj/
 COOKIE_SEC=$(head -c 32 /dev/urandom | xxd -ps -c 128)
 UNLOCK_PWD=$($HOME/.local/bin/poetry run python3 ${CURRENT_PWD}/get_unlock_pwd.py <<<${UNLOCK_PASSWORD})
+SITE_DESC_LITERAL=$(python3 -c 'import sys; print(repr(sys.argv[1]))' "${SITE_DESC}")
 cat <<EOF | tee ${INSTALL_DIR}/ntoj/config.py >/dev/null
 import datetime
 TIMEZONE   = datetime.timezone(datetime.timedelta(hours=${TIMEDELTA}))
@@ -149,6 +154,7 @@ DBUSER_OJ  = '${DB_USERNAME}'
 DBPW_OJ    = '${DB_PASSWORD}'
 COOKIE_SEC = '${COOKIE_SEC}'
 SITE_TITLE = '${SITE_TITLE}'
+SITE_DESC  = ${SITE_DESC_LITERAL}
 can_see_code_user = [1]
 unlock_pwd = ${UNLOCK_PWD}
 JUDGE_SERVER_LIST = []

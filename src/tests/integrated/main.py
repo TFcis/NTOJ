@@ -23,6 +23,7 @@ from .board import BoardTest
 from .bulletin import BulletinTest
 from .chal import ChalTest, ChalListTest
 from .contest import ContestTest, ContestProblemPermissionTest, FlexibleContestTimeTest
+from .open_graph import OpenGraphTest
 from .proclass import ProClassTest
 from .ques import QuesTest
 from .submit import SubmitTest
@@ -208,6 +209,7 @@ class IntegratedTest(AsyncTest):
             ContestProblemPermissionTest().main,
             FlexibleContestTimeTest().main,
             CommunicationTest().main,
+            OpenGraphTest().main,
         ]
         for f in s:
             r = await f()
