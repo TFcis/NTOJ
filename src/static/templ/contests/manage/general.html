@@ -2,50 +2,10 @@
 
 {% block head %}
 {% from services.contests import ContestMode, ContestTimeMode, RegMode %}
-{% import config %}
-<script src="https://cdn.jsdelivr.net/npm/@eonasdan/tempus-dominus@6.9.4/dist/js/tempus-dominus.min.js"></script>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@eonasdan/tempus-dominus@6.9.4/dist/css/tempus-dominus.min.css" crossorigin="anonymous">
-
-<style>
-    .svg-inline--fa {
-        display: var(--fa-display, inline-block);
-        height: 1em;
-    }
-</style>
 
 <script type="text/javascript" id="contjs">
-    var contest_start_date_picker = null;
-    var contest_end_date_picker = null;
-    var reg_end_date_picker = null;
     function init() {
         let contest_id = "{{ contest_id }}";
-
-        const option_template = {
-            display: {
-                calendarWeeks: true,
-            },
-
-            localization: {
-                locale: 'zh-tw',
-                format: 'yyyy/MM/dd HH:mm',
-                hourCycle: 'h23',
-            },
-        };
-        let options = structuredClone(option_template);
-        options.defaultDate = new Date("{{ contest.contest_start.astimezone(config.TIMEZONE) }}");
-        contest_start_date_picker = new tempusDominus.TempusDominus(document.getElementById('datepickerContestStart'), options);
-
-        options = structuredClone(option_template);
-        options.defaultDate = new Date("{{ contest.contest_end.astimezone(config.TIMEZONE) }}");
-        contest_end_date_picker = new tempusDominus.TempusDominus(document.getElementById('datepickerContestEnd'), options);
-
-        options = structuredClone(option_template);
-        {% if contest.reg_mode != RegMode.INVITED %}
-            options.defaultDate = new Date("{{ contest.reg_end.astimezone(config.TIMEZONE) }}");
-        {% else %}
-            options.defaultDate = new Date("{{ contest.contest_end.astimezone(config.TIMEZONE) }}");
-        {% end %}
-        reg_end_date_picker = new tempusDominus.TempusDominus(document.getElementById('datepickerRegEnd'), options);
 
         // Update Submission CD Time default and show/hide Penalty Value based on contest mode
         const updateContestModeUI = () => {
@@ -78,17 +38,15 @@
         $("#contestTimeMode").on('change', updateContestTimeModeUI);
         updateContestTimeModeUI();
 
-        $("#regMode").on('change', function(e) {
-            if ($(this).val() === "{{ RegMode.INVITED }}") {
-                $("#datepickerRegEndInput").val(contest_end_date_picker.viewDate);
-                $("#datepickerRegEndInput").attr('disabled', true);
-            } else {
-                $("#datepickerRegEndInput").attr('disabled', false);
-            }
-        });
+        const syncRegistrationEnd = () => {
+            const invited = $("#regMode").val() === "{{ RegMode.INVITED }}";
+            const regEnd = $("#datepickerRegEndInput").prop("disabled", invited);
+            if (invited) regEnd.val($("#datepickerContestEndInput").val());
+        };
+        $("#regMode, #datepickerContestEndInput").on("change", syncRegistrationEnd);
+        syncRegistrationEnd();
 
         $("button.submit").on('click', function(e) {
-            let start_time = null, end_time = null, reg_end_time = null;
             let contest_name = $("#contestName").val();
             let contest_mode = $("#contestMode").val();
             let contest_time_mode = parseInt($("#contestTimeMode").val());
@@ -113,20 +71,15 @@
                 return;
             }
 
-            start_time = contest_start_date_picker.viewDate;
+            const start_time = $("#datepickerContestStartInput").val();
             if (start_time == '') {
                 index.show_notify_dialog("Start time cannot be empty", index.DIALOG_TYPE.warning);
                 return;
             }
 
-            end_time = contest_end_date_picker.viewDate;
+            const end_time = $("#datepickerContestEndInput").val();
             if (end_time == '') {
                 index.show_notify_dialog("End time cannot be empty", index.DIALOG_TYPE.warning);
-                return;
-            }
-
-            if (start_time >= end_time) {
-                index.show_notify_dialog("End time must be later than start time", index.DIALOG_TYPE.warning);
                 return;
             }
 
@@ -136,7 +89,11 @@
                 return;
             }
 
-            reg_end_time = reg_end_date_picker.viewDate;
+            const reg_end_time = $("#datepickerRegEndInput").val();
+            if (reg_mode !== "{{ RegMode.INVITED }}" && !reg_end_time) {
+                index.show_notify_dialog("Registration end time cannot be empty", index.DIALOG_TYPE.warning);
+                return;
+            }
 
             if (isNaN(submit_cd_time) || submit_cd_time < 0) {
                 index.show_notify_dialog("Submission CD time must be a non-negative integer", index.DIALOG_TYPE.warning);
@@ -159,11 +116,11 @@
                 contest_mode: contest_mode,
                 contest_time_mode: contest_time_mode,
                 contest_duration: contest_duration,
-                contest_start: start_time.toISOString(),
-                contest_end: end_time.toISOString(),
+                contest_start: start_time,
+                contest_end: end_time,
 
                 reg_mode: reg_mode,
-                reg_end: reg_end_time.toISOString(),
+                reg_end: reg_end_time,
 
                 allow_compilers: allow_compilers,
                 is_public_scoreboard: public_scoreboard,
@@ -185,18 +142,11 @@
         });
     }
 
-    function destroy() {
-        contest_start_date_picker.dispose();
-        contest_end_date_picker.dispose();
-        reg_end_date_picker.dispose();
-    }
-
 </script>
 {% end %}
 
 {% block content %}
 
-{% import config %}
 {% from services.contests import ContestMode, ContestTimeMode %}
 {% from services.contests import RegMode %}
 {% from services.chal import Compiler, COMPILER_INFOS %}
@@ -241,23 +191,14 @@
         </div>
 
         <div class="mb-1">
-            <label for="datepickerContestStart" id="contestStartLabel" class="form-label">Contest Start Time</label>
-            <div class="input-group" id="datepickerContestStart">
-                <input id="datepickerContestStartInput" class="form-control">
-                <span class="input-group-text" data-td-target="#datepickerContestStart" data-td-toggle="datepickerContestStart">
-                    <svg class="svg-inline--fa fa-calendar" aria-hidden="true" focusable="false" data-prefix="fas" data-icon="calendar" role="img" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512" data-fa-i2svg=""><path fill="currentColor" d="M96 32V64H48C21.5 64 0 85.5 0 112v48H448V112c0-26.5-21.5-48-48-48H352V32c0-17.7-14.3-32-32-32s-32 14.3-32 32V64H160V32c0-17.7-14.3-32-32-32S96 14.3 96 32zM448 192H0V464c0 26.5 21.5 48 48 48H400c26.5 0 48-21.5 48-48V192z"></path></svg><!-- <span class="fa-solid fa-calendar"></span> Font Awesome fontawesome.com -->
-                </span>
-            </div>
+            <div class="form-text">Time zone: {{ display_timezone }}</div>
+            <label for="datepickerContestStartInput" id="contestStartLabel" class="form-label">Contest Start Time</label>
+            <input id="datepickerContestStartInput" type="datetime-local" step="1" class="form-control" value="{{ datetime_input(contest.contest_start, display_timezone) }}">
         </div>
 
         <div class="mb-1">
-            <label for="datepickerContestEnd" id="contestEndLabel" class="form-label">Contest End Time</label>
-            <div class="input-group" id="datepickerContestEnd">
-                <input id="datepickerContestEndInput" class="form-control">
-                <span class="input-group-text" data-td-target="#datepickerContestEnd" data-td-toggle="datepickerContestEnd">
-                    <svg class="svg-inline--fa fa-calendar" aria-hidden="true" focusable="false" data-prefix="fas" data-icon="calendar" role="img" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512" data-fa-i2svg=""><path fill="currentColor" d="M96 32V64H48C21.5 64 0 85.5 0 112v48H448V112c0-26.5-21.5-48-48-48H352V32c0-17.7-14.3-32-32-32s-32 14.3-32 32V64H160V32c0-17.7-14.3-32-32-32S96 14.3 96 32zM448 192H0V464c0 26.5 21.5 48 48 48H400c26.5 0 48-21.5 48-48V192z"></path></svg>
-                </span>
-            </div>
+            <label for="datepickerContestEndInput" id="contestEndLabel" class="form-label">Contest End Time</label>
+            <input id="datepickerContestEndInput" type="datetime-local" step="1" class="form-control" value="{{ datetime_input(contest.contest_end, display_timezone) }}">
         </div>
     </div>
 
@@ -276,16 +217,8 @@
         </div>
 
         <div class="mb-1">
-            <label for="datepickerRegEnd" class="form-label">Registration End Time</label>
-            <div class="input-group" id="datepickerRegEnd">
-                <input
-                    id="datepickerRegEndInput"
-                    class="form-control"
-                >
-                <span class="input-group-text" data-td-target="#datepickerRegEnd" data-td-toggle="datepickerRegEnd">
-                    <svg class="svg-inline--fa fa-calendar" aria-hidden="true" focusable="false" data-prefix="fas" data-icon="calendar" role="img" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512" data-fa-i2svg=""><path fill="currentColor" d="M96 32V64H48C21.5 64 0 85.5 0 112v48H448V112c0-26.5-21.5-48-48-48H352V32c0-17.7-14.3-32-32-32s-32 14.3-32 32V64H160V32c0-17.7-14.3-32-32-32S96 14.3 96 32zM448 192H0V464c0 26.5 21.5 48 48 48H400c26.5 0 48-21.5 48-48V192z"></path></svg>
-                </span>
-            </div>
+            <label for="datepickerRegEndInput" class="form-label">Registration End Time</label>
+            <input id="datepickerRegEndInput" type="datetime-local" step="1" class="form-control" value="{{ datetime_input(contest.reg_end, display_timezone) }}">
         </div>
     </div>
 

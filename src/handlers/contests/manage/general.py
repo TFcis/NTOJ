@@ -1,10 +1,9 @@
-import datetime
-
 from handlers.base import RequestHandler, reqenv, require_permission, ActionDispatcher
 from handlers.contests.base import contest_require_permission
 from services.chal import Compiler
 from services.contest_access import ContestPermission
 from services.user import UserConst
+from utils.timezone import parse_datetime
 from services.contests import (
     ContestConst,
     ContestService,
@@ -100,15 +99,14 @@ class ContestManageGeneralHandler(RequestHandler):
             )
         )
 
-        err, contest_start = trantime(contest_start)
-        if err:
-            return self.error(err)
-        err, contest_end = trantime(contest_end)
-        if err:
-            return self.error(err)
-        err, reg_end = trantime(reg_end)
-        if err:
-            return self.error(err)
+        zone = self.display_timezone
+        try:
+            contest_start = parse_datetime(contest_start, zone, previous=self.contest.contest_start)
+            contest_end = parse_datetime(contest_end, zone, previous=self.contest.contest_end)
+            if reg_mode is not RegMode.INVITED:
+                reg_end = parse_datetime(reg_end, zone, previous=self.contest.reg_end)
+        except ValueError as exc:
+            return self.error(("Eparam", str(exc)))
 
         self.contest.name = name
 
@@ -270,18 +268,3 @@ class ContestManageAddHandler(RequestHandler):
     async def post(self):
         reqtype = self.get_argument("reqtype")
         return await contest_manage_add_dispatcher.dispatch(self, reqtype)
-
-
-def trantime(time):
-    if time == "":
-        time = None
-
-    else:
-        try:
-            time = datetime.datetime.strptime(time, "%Y-%m-%dT%H:%M:%S.%fZ")
-            time = time.replace(tzinfo=datetime.timezone.utc)
-
-        except ValueError:
-            return ("Eparam", "Invalid time"), None
-
-    return None, time

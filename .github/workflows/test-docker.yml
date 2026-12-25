@@ -221,7 +221,7 @@ jobs:
           cat > .env <<'ENV'
           DB_PASSWORD=ntoj_test_password
           UNLOCK_PASSWORD=ntoj-test-unlock
-          TIMEDELTA=8
+          TIMEZONE=Asia/Taipei
           SITE_TITLE=ntoj-test
           ADMIN_NAME=admin
           ADMIN_MAIL=admin@example.com
@@ -244,7 +244,7 @@ jobs:
           build-args: |
             DB_PASSWORD=ntoj_test_password
             UNLOCK_PASSWORD=ntoj-test-unlock
-            TIMEDELTA=8
+            TIMEZONE=Asia/Taipei
             SITE_TITLE=ntoj-test
             ADMIN_NAME=admin
             ADMIN_MAIL=admin@example.com

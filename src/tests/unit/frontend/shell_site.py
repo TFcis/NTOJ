@@ -15,6 +15,7 @@ from tests.unitmain import install_test_config
 install_test_config()
 
 from services.contests import ContestTimeMode
+from utils.open_graph import get_open_graph
 
 STATIC_DIR = Path(__file__).resolve().parents[3] / "static"
 
@@ -33,11 +34,13 @@ CONTENT = """
 
 
 class ShellHandler(tornado.web.RequestHandler):
-    def get(self, path):
+    async def get(self, path):
         in_contest = path.startswith("contests/7/")
         loader = tornado.template.Loader(str(STATIC_DIR / "templ"), namespace={"url": lambda p: BASE + p})
+        og = await get_open_graph("", f"{self.request.protocol}://{self.request.host}{BASE}", path, None)
         self.finish(
             loader.load("index.html").generate(
+                og=og,
                 user=SimpleNamespace(acct_id=1, name="tester", is_kernel=lambda: False),
                 base_url=BASE,
                 ask_cnt=0,

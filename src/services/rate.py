@@ -9,6 +9,7 @@ from services.pro import ProConst
 from services.chal import ChalConst
 from services.user import Account
 from services.contests import UserStatus
+from utils.timezone import as_utc, parse_datetime
 
 logger = logging.getLogger("tornado.application")
 
@@ -273,11 +274,8 @@ class RateService:
             self, acct: Account, contest_id: int = 0, starttime='1970-01-01 00:00:00.000',
             endtime='2100-01-01 00:00:00.000'
     ):
-        if isinstance(starttime, str):
-            starttime = datetime.datetime.fromisoformat(starttime)
-
-        if isinstance(endtime, str):
-            endtime = datetime.datetime.fromisoformat(endtime)
+        starttime = parse_datetime(starttime) if isinstance(starttime, str) else as_utc(starttime)
+        endtime = parse_datetime(endtime) if isinstance(endtime, str) else as_utc(endtime)
 
         allow_statuses = ProConst.PRO_STATUS_NORMAL_USER
         if contest_id != 0:
@@ -321,11 +319,8 @@ class RateService:
         return None, statemap
 
     async def map_rate(self, contest_id: int = 0, starttime='1970-01-01 00:00:00.000', endtime='2100-01-01 00:00:00.000'):
-        if isinstance(starttime, str):
-            starttime = datetime.datetime.fromisoformat(starttime)
-
-        if isinstance(endtime, str):
-            endtime = datetime.datetime.fromisoformat(endtime)
+        starttime = parse_datetime(starttime) if isinstance(starttime, str) else as_utc(starttime)
+        endtime = parse_datetime(endtime) if isinstance(endtime, str) else as_utc(endtime)
 
         try:
             async with self.db.acquire() as con:

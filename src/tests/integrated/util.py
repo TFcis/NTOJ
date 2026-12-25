@@ -13,6 +13,7 @@ from tornado.httpclient import HTTPRequest
 
 from services.chal import Compiler
 from services.pro import ProConst, ProService
+from utils.timezone import as_utc
 
 class AsyncTest(unittest.IsolatedAsyncioTestCase):
     def __init__(self, *args, **kwargs):
@@ -42,7 +43,7 @@ class AsyncTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(s['data'], msg)
 
     def get_isoformat(self, time: datetime.datetime) -> str:
-        return time.isoformat(timespec="microseconds") + "Z"
+        return as_utc(time).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
     async def upload_file(self, file, file_size: int, pack_token: str, session):
         md5 = hashlib.md5()

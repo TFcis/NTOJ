@@ -2,6 +2,7 @@ import datetime
 import enum
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
+from utils.timezone import as_utc
 
 if TYPE_CHECKING:
     from services.contests import Contest
@@ -65,6 +66,10 @@ class ContestSession:
     session_type: ContestSessionType = ContestSessionType.OFFICIAL
     activated: bool = True
 
+    def __post_init__(self):
+        object.__setattr__(self, "start_time", as_utc(self.start_time))
+        object.__setattr__(self, "end_time", as_utc(self.end_time))
+
     @classmethod
     def fixed(cls, contest: "Contest", acct_id: int | None = None) -> "ContestSession":
         return cls(
@@ -111,7 +116,7 @@ class ContestSession:
     def phase(self, now: datetime.datetime | None = None) -> ContestPhase:
         if not self.activated:
             return ContestPhase.BEFORE
-        now = now or datetime.datetime.now(datetime.UTC)
+        now = as_utc(now) if now is not None else datetime.datetime.now(datetime.UTC)
         if now >= self.end_time:
             return ContestPhase.ENDED
         if now < self.start_time:

@@ -24,7 +24,7 @@
 
             <div class="mb-3">
                 <label for="" class="form-label"><strong>Timestamp</strong></label>
-                <p>{{ log['timestamp'].astimezone(config.TIMEZONE) }}</p>
+                <p>{{ log['timestamp'].astimezone(display_timezone) }}</p>
             </div>
 
             <div class="mb-3">

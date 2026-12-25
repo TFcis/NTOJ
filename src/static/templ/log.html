@@ -8,7 +8,7 @@
 <p>{{ log['log_type'] }}</p>
 
 <label for="" class="form-control">Timestamp</label>
-<p>{{ log['timestamp'].astimezone(config.TIMEZONE) }}</p>
+<p>{{ log['timestamp'].astimezone(display_timezone) }}</p>
 
 <label for="" class="form-control">Operator Account ID</label>
 <p>

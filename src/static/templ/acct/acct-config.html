@@ -1,11 +1,85 @@
 {% import datetime %}
+{% import config %}
 
 <script id="contjs" type="text/javascript">
+    function within_one_edit(query, target) {
+        if (Math.abs(query.length - target.length) > 1) return false;
+
+        let i = 0;
+        while (i < query.length && query[i] === target[i]) i++;
+        if (query.length < target.length) return query.slice(i) === target.slice(i + 1);
+        if (query.length > target.length) return query.slice(i + 1) === target.slice(i);
+        // A replacement or a swap of two neighboring letters.
+        return query.slice(i + 1) === target.slice(i + 1) ||
+            (query[i] === target[i + 1] && query[i + 1] === target[i] &&
+                query.slice(i + 2) === target.slice(i + 2));
+    }
+
+    function init_timezone_picker(toggle) {
+        const picker = $(toggle).closest('.dropdown');
+        const timezone = picker.find('input.timezone');
+        const search = picker.find('#timezoneSearch');
+        const results = picker.find('#timezoneOptions');
+        const items = results.find('.dropdown-item').toArray();
+        const normalize = value => value.toLowerCase().replace(/[\s_]+/g, ' ').trim();
+        const options = items.map(item => {
+            const label = normalize(item.textContent);
+            const city = item.dataset.timezone ? label.slice(label.lastIndexOf('/') + 1) : label;
+            const initials = city.split(' ').map(word => word[0]).join('');
+            return {item, label, city, initials};
+        });
+        const dropdown = bootstrap.Dropdown.getOrCreateInstance(toggle);
+
+        const matchRank = (query, {label, city, initials}) => {
+            if (!query || label === query || city === query) return 0;
+            if (label.startsWith(query) || city.startsWith(query)) return 1;
+            if (query.length >= 2 && initials === query) return 2;
+            if (label.includes(query)) return 3;
+            if (query.length >= 4 && (within_one_edit(query, city) || within_one_edit(query, label))) return 4;
+            return -1;
+        };
+
+        search.on('input', function() {
+            const query = normalize(this.value);
+            const matches = options.map(option => ({item: option.item, rank: matchRank(query, option)}))
+                .filter(match => match.rank >= 0)
+                .sort((a, b) => a.rank - b.rank);
+            results[0].replaceChildren(...matches.map(match => match.item));
+            picker.find('#timezoneNoMatches').toggleClass('d-none', matches.length > 0);
+            results.scrollTop(0);
+        }).on('keydown', function(event) {
+            if (event.key !== 'ArrowDown' && event.key !== 'Enter') return;
+            event.preventDefault();
+            const first = results[0].firstElementChild;
+            if (event.key === 'Enter') first?.click();
+            else first?.focus();
+        });
+
+        toggle.addEventListener('shown.bs.dropdown', () => {
+            search.val('').trigger('input').trigger('focus');
+        });
+
+        results.on('click', '.dropdown-item', function() {
+            timezone.val(this.dataset.timezone);
+            picker.find('#timezoneValue').text(this.textContent.trim());
+            items.forEach(item => {
+                const selected = item === this;
+                item.classList.toggle('active', selected);
+                item.setAttribute('aria-pressed', String(selected));
+            });
+            dropdown.hide();
+            toggle.focus();
+        });
+    }
+
     function init() {
         let j_profile = $('#profile');
         let j_reset = $('#reset');
         let j_login = $('#login-list');
         let acct_id = "{{ acct.acct_id }}";
+
+        const timezoneToggle = document.getElementById('timezoneToggle');
+        if (timezoneToggle) init_timezone_picker(timezoneToggle);
 
         j_profile.find('button.submit').on('click', function(e) {
             let name = j_profile.find('input.name').val();
@@ -38,6 +112,7 @@
                 'photo': photo,
                 'cover': cover,
                 'motto': motto,
+                'timezone': j_profile.find('input.timezone').val(),
             }, function(res) {
                 res = JSON.parse(res);
                 if (res.status == 'S') {
@@ -109,6 +184,15 @@
             });
         });
     }
+
+    function destroy() {
+        const toggle = document.getElementById('timezoneToggle');
+        const dropdown = toggle && bootstrap.Dropdown.getInstance(toggle);
+        if (dropdown) {
+            dropdown.hide();
+            dropdown.dispose();
+        }
+    }
 </script>
 
 <div class="row">
@@ -142,6 +226,37 @@
             <div class="mb-1">
                 <label class="form-label">Cover</label>
                 <input class="cover form-control" type="text" value="{{ acct.cover }}" placeholder="cover">
+            </div>
+
+            <div class="mb-1">
+                {% set system_timezone = f"System default ({config.TIMEZONE})" %}
+                <label id="timezoneLabel" for="timezoneToggle" class="form-label">Time Zone</label>
+                <div class="dropdown">
+                    <input type="hidden" class="timezone" value="{{ acct.timezone }}">
+                    <button type="button" id="timezoneToggle" class="form-select text-start"
+                        data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false"
+                        aria-controls="timezoneMenu" aria-labelledby="timezoneLabel timezoneValue">
+                        <span id="timezoneValue">{{ acct.timezone or system_timezone }}</span>
+                    </button>
+                    <div id="timezoneMenu" class="dropdown-menu w-100" aria-labelledby="timezoneLabel">
+                        <div class="px-2 pb-2">
+                            <input id="timezoneSearch" type="search" class="form-control"
+                                placeholder="Search city, region, or initials" aria-label="Search time zones"
+                                aria-controls="timezoneOptions" autocomplete="off">
+                        </div>
+                        <div id="timezoneOptions" class="overflow-auto" style="max-height: min(16rem, 40vh)">
+                            <button type="button" class="dropdown-item{% if not acct.timezone %} active{% end %}"
+                                data-timezone="" aria-pressed="{{ 'false' if acct.timezone else 'true' }}">{{ system_timezone }}</button>
+                            {% for name in timezone_names %}
+                                <button type="button" class="dropdown-item{% if acct.timezone == name %} active{% end %}"
+                                    data-timezone="{{ name }}" aria-pressed="{{ 'true' if acct.timezone == name else 'false' }}">{{ name }}</button>
+                            {% end %}
+                        </div>
+                        <div id="timezoneNoMatches" class="dropdown-item-text text-muted d-none" role="status">
+                            No matching time zones
+                        </div>
+                    </div>
+                </div>
             </div>
 
             <div class="mb-1">
@@ -205,7 +320,7 @@
                                         <span>(Current device)</span>
                                     {% end %}
                                 </td>
-                                <td>{{ datetime.datetime.fromtimestamp(v['time']).strftime('%Y-%m-%d %H:%M:%S') }}</td>
+                                <td>{{ datetime.datetime.fromtimestamp(v['time'], display_timezone).strftime('%Y-%m-%d %H:%M:%S') }}</td>
                                 <td>{{ v['user-agent'] }}</td>
                                 <td><button type="button" class="btn btn-warning logout" hashed_session_key="{{ hashed_session_key }}">Log out</button></td>
                             </tr>

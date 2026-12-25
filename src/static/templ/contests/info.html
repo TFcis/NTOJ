@@ -48,16 +48,16 @@
                 <div class="card-body">
                     {% if contest.contest_time_mode is ContestTimeMode.FLEXIBLE %}
                         <div class="text-muted">Available</div>
-                        <div>{{ contest.contest_start.astimezone(config.TIMEZONE).strftime("%Y-%m-%d %H:%M:%S") }}</div>
-                        <div>{{ contest.contest_end.astimezone(config.TIMEZONE).strftime("%Y-%m-%d %H:%M:%S") }}</div>
+                        <div>{{ contest.contest_start.astimezone(display_timezone).strftime("%Y-%m-%d %H:%M:%S") }}</div>
+                        <div>{{ contest.contest_end.astimezone(display_timezone).strftime("%Y-%m-%d %H:%M:%S") }}</div>
                         <div class="mt-2 text-muted">Duration</div>
                         <div>{{ datetime.timedelta(seconds=contest.contest_duration) }}</div>
 
                         {% if contest_access.is_participant %}
                             {% if contest_session.activated %}
                                 <div class="mt-2 text-muted">Your Start / End</div>
-                                <div>{{ contest_session.start_time.astimezone(config.TIMEZONE).strftime("%Y-%m-%d %H:%M:%S") }}</div>
-                                <div>{{ contest_session.end_time.astimezone(config.TIMEZONE).strftime("%Y-%m-%d %H:%M:%S") }}</div>
+                                <div>{{ contest_session.start_time.astimezone(display_timezone).strftime("%Y-%m-%d %H:%M:%S") }}</div>
+                                <div>{{ contest_session.end_time.astimezone(display_timezone).strftime("%Y-%m-%d %H:%M:%S") }}</div>
                             {% elif contest_access.can_start %}
                                 <button id="startFlexibleContest" class="btn btn-primary mt-3 w-100">Start Contest</button>
                             {% elif contest.configured_session().is_ended() %}
@@ -67,8 +67,8 @@
                             {% end %}
                         {% end %}
                     {% else %}
-                        <h5>{{ contest_session.start_time.astimezone(config.TIMEZONE).strftime("%Y-%m-%d %H:%M:%S") }}</h5>
-                        <h5>{{ contest_session.end_time.astimezone(config.TIMEZONE).strftime("%Y-%m-%d %H:%M:%S") }}</h5>
+                        <h5>{{ contest_session.start_time.astimezone(display_timezone).strftime("%Y-%m-%d %H:%M:%S") }}</h5>
+                        <h5>{{ contest_session.end_time.astimezone(display_timezone).strftime("%Y-%m-%d %H:%M:%S") }}</h5>
                     {% end %}
                 </div>
             </div>
@@ -97,7 +97,7 @@
                         {% elif contest.reg_mode is RegMode.REG_APPROVAL %}
                             <h5>Free Registration, approval needed </h5>
                         {% end %}
-                        <h5>{{ contest.reg_end.astimezone(config.TIMEZONE).strftime("%Y-%m-%d %H:%M:%S") }}</h5>
+                        <h5>{{ contest.reg_end.astimezone(display_timezone).strftime("%Y-%m-%d %H:%M:%S") }}</h5>
                     {% end %}
                 </div>
             </div>

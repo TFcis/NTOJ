@@ -11,6 +11,7 @@ from msgpack import unpackb
 
 from services.log import LogService
 from services.chal import Compiler
+from utils.timezone import timezone_names
 
 logger = logging.getLogger("tornado.application")
 
@@ -43,6 +44,7 @@ class Account:
     last_compiler: Compiler
     proclass_collection: list[int]
     specific_ip: str
+    timezone: str = ""
 
     def is_kernel(self):
         return self.acct_type == UserConst.ACCTTYPE_KERNEL
@@ -254,7 +256,7 @@ class UserService:
                 async with self.db.acquire() as con:
                     result = await con.fetch(
                         '''
-                            SELECT "name", "acct_type", "mail", "photo", "cover", "lastip", "last_compiler", "motto", "proclass_collection", "specific_ip"
+                            SELECT "name", "acct_type", "mail", "photo", "cover", "lastip", "last_compiler", "motto", "proclass_collection", "specific_ip", "timezone"
                             FROM "account" WHERE "acct_id" = $1;
                         ''',
                         acct_id,
@@ -280,6 +282,7 @@ class UserService:
                 lastip=result['lastip'],
                 proclass_collection=result['proclass_collection'],
                 specific_ip=result['specific_ip'] if result['specific_ip'] else '',
+                timezone=result['timezone'],
             )
             try:
                 b_acct = pickle.dumps(acct)
@@ -293,7 +296,9 @@ class UserService:
 
         return None, acct
 
-    async def update_acct(self, acct: Account):
+    async def update_acct(self, acct: Account, *, timezone: str | None = None):
+        if timezone and timezone not in timezone_names():
+            return ('Eparam', 'Invalid time zone'), None
         if acct.acct_type not in (UserConst.ACCTTYPE_KERNEL, UserConst.ACCTTYPE_USER):
             return ('Eparam', 'Invalid account type'), None
         name_len = len(acct.name)
@@ -318,7 +323,8 @@ class UserService:
                             "photo" = $3, "cover" = $4,
                             "last_compiler" = $5,
                             "motto" = $6, "proclass_collection" = $7,
-                            "specific_ip" = $9
+                            "specific_ip" = $9,
+                            "timezone" = COALESCE($10, "timezone")
                         WHERE
                             "acct_id" = $8 RETURNING "acct_id";
                     ''',
@@ -331,6 +337,7 @@ class UserService:
                     acct.proclass_collection,
                     acct.acct_id,
                     acct.specific_ip,
+                    timezone,
                 )
                 if len(result) != 1:
                     return ('Enoext', 'Account not found'), None

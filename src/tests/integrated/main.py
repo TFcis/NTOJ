@@ -27,6 +27,7 @@ from .open_graph import OpenGraphTest
 from .proclass import ProClassTest
 from .ques import QuesTest
 from .submit import SubmitTest
+from .timezone import CustomTimezoneTest
 
 
 class IntegratedTest(AsyncTest):
@@ -210,6 +211,7 @@ class IntegratedTest(AsyncTest):
             FlexibleContestTimeTest().main,
             CommunicationTest().main,
             OpenGraphTest().main,
+            CustomTimezoneTest().main,
         ]
         for f in s:
             r = await f()

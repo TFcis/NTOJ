@@ -10,8 +10,8 @@
     {% if not user.is_kernel() and board['status'] == BoardConst.STATUS_HIDDEN %}
         {% continue %}
     {% end %}
-    {% set end_delta = board['end'] - now %}
-    {% set start_delta = board['start'] - now %}
+    {% set end_delta = as_utc(board['end']) - now %}
+    {% set start_delta = as_utc(board['start']) - now %}
     {% if end_delta.total_seconds() < 0 %}
         {% set over = over + [board] %}
     {% elif start_delta.total_seconds() < 0 %}

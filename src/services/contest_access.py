@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from services.contest_session import ContestPhase, ContestSession
 from services.contests import Contest, ContestTimeMode, UserStatus
 from services.user import Account
+from utils.timezone import as_utc
 
 
 class ContestPermission(enum.IntFlag):
@@ -40,7 +41,7 @@ class ContestAccess:
         acct: Account,
         now: datetime.datetime | None = None,
     ) -> "ContestAccess":
-        now = now or datetime.datetime.now(datetime.UTC)
+        now = as_utc(now) if now is not None else datetime.datetime.now(datetime.UTC)
         session = ContestSession.for_account(contest, acct.acct_id)
         phase = session.phase(now)
 

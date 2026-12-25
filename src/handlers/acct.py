@@ -13,6 +13,7 @@ from services.rate import RateService
 from services.user import UserConst, UserService
 from services.chal import ChalConst
 from utils.numeric import parse_str_to_list
+from utils.timezone import timezone_names
 
 PERMISSION_DENIED_ERROR = ("Eacces", "Permission denied")
 
@@ -114,6 +115,7 @@ class AcctConfigHandler(RequestHandler):
             acct=acct,
             session_keys=session_keys,
             current_session_key=current_session_key,
+            timezone_names=timezone_names(),
         )
 
     @reqenv
@@ -140,7 +142,9 @@ class AcctConfigHandler(RequestHandler):
         self.acct.photo = photo
         self.acct.cover = cover
         self.acct.motto = motto
-        err, _ = await UserService.inst.update_acct(self.acct)
+        err, _ = await UserService.inst.update_acct(
+            self.acct, timezone=self.get_argument("timezone", default=None),
+        )
         if err:
             return self.error(err)
 

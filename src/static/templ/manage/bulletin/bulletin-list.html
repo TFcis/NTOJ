@@ -37,7 +37,7 @@
                 <td><font size=3>
                     <a href="{{ url(f'/acct/{ bulletin['acct_id'] }/') }}">{{ bulletin['name'] }}</a>
                 </font></td>
-                <td><font size=3>{{ bulletin['timestamp'].astimezone(config.TIMEZONE).strftime('%Y-%m-%d %H:%M:%S') }}</font></td>
+                <td><font size=3>{{ bulletin['timestamp'].astimezone(display_timezone).strftime('%Y-%m-%d %H:%M:%S') }}</font></td>
                 <td>
                     <a class="btn btn-secondary" href="{{ url(f'/manage/bulletin/update/?bulletin_id={ bulletin['bulletin_id'] }') }}">&#x2699</a>
                 </td>

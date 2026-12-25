@@ -8,7 +8,7 @@ def to_utc(d: datetime.datetime) -> datetime.datetime:
 
 class BoardTest(AsyncTest):
     async def main(self):
-        now = datetime.datetime.now()
+        now = datetime.datetime.now(datetime.UTC)
         with AccountContext('admin@test', 'testtest') as admin_session:
             res = admin_session.post('manage/board/add', data={
                 'reqtype': 'add',
