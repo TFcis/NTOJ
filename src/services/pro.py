@@ -229,6 +229,12 @@ class ProService:
         self.rs = rs
         ProService.inst = self
 
+    async def get_public_problem_name(self, pro_id: int) -> str | None:
+        return await self.db.fetchval(
+            "SELECT name FROM problem WHERE pro_id = $1 AND status = $2",
+            pro_id, ProConst.STATUS_ONLINE,
+        )
+
     async def get_pro(self, pro_id: int, allow_statuses: Sequence[int]) -> tuple[None, Problem] | ErrorType:
         from services.prospec.registry import get_problem_spec
         """

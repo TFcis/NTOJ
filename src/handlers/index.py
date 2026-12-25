@@ -1,15 +1,20 @@
 from handlers.base import RequestHandler, reqenv
 from services.contests import ContestService
 from services.ques import QuestionService
+from utils.open_graph import get_open_graph
 
 
 class IndexHandler(RequestHandler):
-    @reqenv
     async def get(self, page: str):
         if self.request.headers.get("req-by-frontend"):
             await self.render("404", "Page Not Found")
             return
+        await self._render_index(page)
 
+    @reqenv
+    async def _render_index(self, page: str):
+        site_url = f"{self.request.protocol}://{self.request.host}{self.base_url}"
+        og = await get_open_graph(page, site_url, self.request.path, self.contest)
         is_in_contest = False
         contest_manage = False
         contest = None
@@ -54,7 +59,8 @@ class IndexHandler(RequestHandler):
 
         await self.render(
             "index",
-            title='',
+            title=None,
+            og=og,
             ask_cnt=ask_cnt,
             reply=reply,
             contest_ask_cnt=contest_ask_cnt,
