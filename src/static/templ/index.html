@@ -64,7 +64,8 @@
         j_index.find('a.message').hide();
         inform_count = 0;
         on = false;
-        index.go(`{{ url('/info/') }}`);
+        // NOTE: Following a link to the current URL does not refetch the bulletin list.
+        if (!e.ctrlKey && !e.metaKey && this.href === location.href) index.reload();
       });
 
     {% if is_in_contest %}
@@ -320,7 +321,7 @@
           <li class="nav-item"><a class="nav-link" style="color: #e74c3c;" href="{{ url('/question/') }}">get reply</a></li>
           {% end %}
 
-          <li><a class="nav-link message" style="display: none;" href=""></a></li>
+          <li><a class="nav-link message" style="display: none;" href="{{ url('/info/') }}"></a></li>
           <!-- <li><a class="nav-link" href="http://forum.tfcis.org/forum.php?mod=forumdisplay&fid=40" target="_new">Discuss</a></li> -->
           <li><a class="nav-link" href="https://github.com/TFcis/NTOJ/issues" target="_new">Make A Wish</a></li>
           <li class="nav-item about"><a class="nav-link" href="{{ url('/about/') }}">About</a></li>

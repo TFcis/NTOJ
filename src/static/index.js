@@ -255,6 +255,8 @@ var index = new function() {
             let target = $(this).attr('target');
             if (href == undefined || href.length == 0) return;
             if (target) return
+            // Let the browser open a new tab. A bare '#' is an action, not a destination.
+            if ((e.ctrlKey || e.metaKey) && href !== '#') return;
 
             window.history.pushState(null, document.title, $(this).attr('href'));
 

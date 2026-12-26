@@ -3,7 +3,7 @@ import unittest
 from types import SimpleNamespace
 
 
-def main():
+def install_test_config():
     # CI has no deployment config. Install test defaults before discovery.
     sys.modules.setdefault("config", SimpleNamespace(
         BASE_URL="/",
@@ -11,7 +11,13 @@ def main():
         can_see_code_user=[],
         lock_user_list=[],
     ))
-    loader = unittest.TestLoader()
-    unit_suite = loader.discover("tests/unit/services", pattern="test_*.py")
-    return unittest.TextTestRunner().run(unit_suite)
 
+
+def main():
+    install_test_config()
+    loader = unittest.TestLoader()
+    unit_suite = unittest.TestSuite(
+        loader.discover(start_dir, pattern="test_*.py")
+        for start_dir in ("tests/unit/services", "tests/unit/frontend")
+    )
+    return unittest.TextTestRunner().run(unit_suite)
