@@ -1,0 +1,65 @@
+<h1 class="h3 mb-3">Compare Challenge Code</h1>
+<script>
+    function init() {
+        $('#code-diff-form input').on('keypress', function(event) {
+            event.stopPropagation();
+        });
+        $('#code-diff-form').on('submit', function(event) {
+            event.preventDefault();
+            index.go(this.action + '?' + $(this).serialize());
+        });
+    }
+</script>
+<form id="code-diff-form" action="{{ url('/chal/diff/') }}" method="get"
+      class="row gy-2 gx-3 align-items-end mb-4">
+    <div class="col-sm-auto">
+        <label for="code-diff-before" class="form-label">Before challenge ID</label>
+        <input id="code-diff-before" name="before" class="form-control" inputmode="numeric"
+               value="{{ before }}" pattern="[0-9]+" required>
+    </div>
+    <div class="col-sm-auto">
+        <label for="code-diff-after" class="form-label">After challenge ID</label>
+        <input id="code-diff-after" name="after" class="form-control" inputmode="numeric"
+               value="{{ after }}" pattern="[0-9]+" required>
+    </div>
+    <div class="col-sm-auto">
+        <button type="submit" class="btn btn-primary">Compare</button>
+    </div>
+</form>
+
+{% if error %}
+<div class="alert alert-danger" role="alert">{{ error }}</div>
+{% elif diff %}
+    <div class="d-flex flex-wrap gap-3 mb-3">
+        {% for label, chal in zip(('Before', 'After'), challenges) %}
+            {% set prefix = f'/contests/{chal.contest_id}' if chal.contest_id else '' %}
+            <a href="{{ url(f'{prefix}/chal/{chal.chal_id}/') }}">{{ label }}: #{{ chal.chal_id }}</a>
+        {% end %}
+    </div>
+    {% if not any(old != new or lines for old, new, lines in diff) %}
+        <p class="text-body-secondary">No differences.</p>
+    {% end %}
+    {% for old_name, new_name, lines in diff %}
+        {% if old_name != new_name or lines %}
+        <section class="card mb-3">
+            <h2 class="card-header h6">
+                {% if old_name is None %}
+                    {{ new_name }} (added)
+                {% elif new_name is None %}
+                    {{ old_name }} (removed)
+                {% elif old_name != new_name %}
+                    {{ old_name }} → {{ new_name }}
+                {% else %}
+                    {{ old_name }}
+                {% end %}
+            </h2>
+            {% if lines %}
+                <pre class="mb-0 py-2 overflow-auto"><code>{% for line in lines %}<span class="d-block px-3
+                    {% if line.startswith('+') %}bg-success-subtle text-success-emphasis
+                    {% elif line.startswith('-') %}bg-danger-subtle text-danger-emphasis
+                    {% elif line.startswith(('@@', '\\')) %}bg-body-tertiary text-body-secondary{% end %}">{{ line }}</span>{% end %}</code></pre>
+            {% end %}
+        </section>
+        {% end %}
+    {% end %}
+{% end %}

@@ -212,7 +212,6 @@
         });
         {% end %}
 
-        let code_txt = '';
         $.post(`{{ url('/be/code') }}`, {
             'chal_id': chal_id,
         }, function(res) {
@@ -232,6 +231,7 @@
                 code.find("code").addClass(`language-${res.data.compiler_type}`);
                 code.find("code").html(res.data.code);
             }
+            $('#compare_challenge_code').removeClass('d-none');
             Prism.highlightAll();
         });
 
@@ -314,6 +314,8 @@
                 <button id="report_pro_button" class="btn btn-warning">Report Problem</button>
             {% end %}
             <button id="jump_to_code_section" class="btn btn-secondary">Jump To Code Section</button>
+            <a id="compare_challenge_code" class="btn btn-outline-secondary d-none"
+               href="{{ url(f'/chal/diff/?before={chal.chal_id}') }}">Compare Code</a>
         </div>
     </div>
 

@@ -1,286 +1,142 @@
 import os
 import tempfile
 import unittest
-from unittest.mock import AsyncMock, MagicMock, patch, mock_open
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch, mock_open
 
-from services.code import CodeService
 from services.chal import Compiler
-
-class DummyAccount:
-    def __init__(self, acct_id, name, kernel=False):
-        self.acct_id = acct_id
-        self.name = name
-        self._kernel = kernel
-
-    def is_kernel(self):
-        return self._kernel
-
-
-class DummyContest:
-    def __init__(self, admins):
-        self.admins = admins
-
-    def is_admin(self, acct):
-        return acct.acct_id in self.admins
+from services.code import CodeService
+from services.contests import ContestService
+from services.log import LogService
+from services.pro import ProConst, ProService, ProType
+from services.prospec.communication import communication_spec
 
 
 class TestCodeService(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        self.fake_conn = AsyncMock()
-
-        fake_tx_cm = MagicMock()
-        fake_tx_cm.__aenter__ = AsyncMock(return_value=None)
-        fake_tx_cm.__aexit__ = AsyncMock(return_value=None)
-        self.fake_conn.transaction = MagicMock(return_value=fake_tx_cm)
-
-        fake_acquire_cm = MagicMock()
-        fake_acquire_cm.__aenter__ = AsyncMock(return_value=self.fake_conn)
-        fake_acquire_cm.__aexit__ = AsyncMock(return_value=None)
-        self.fake_db = MagicMock()
-        self.fake_db.acquire = MagicMock(return_value=fake_acquire_cm)
-        self.fake_rs = AsyncMock()
-        self.service = CodeService(self.fake_db, self.fake_rs)
-
-    @patch(
-        "builtins.open",
-        new_callable=mock_open,
-        read_data="print('hello')".encode("utf-8"),
-    )
-    async def test_get_code_self(self, mock_file):
-        self.fake_conn.fetch.return_value = [
-            {
-                "acct_id": 1,
-                "pro_id": 2,
-                "contest_id": 0,
-                "compiler_type": Compiler.GPP,
-            }
-        ]
-        acct = DummyAccount(1, "user1")
-        self.fake_rs.get.return_value = None
-        with patch("services.chal.Compiler", side_effect=lambda x: x):
-            err, code, compiler_type = await self.service.get_code(123, acct, '192.168.11.10')
-        self.fake_conn.fetch.assert_awaited_once()
-        self.assertIsNone(err)
-        self.assertIn("print('hello')", code)
-        self.assertEqual(compiler_type, Compiler.GPP.value)
-        mock_file.assert_called_once()
-
-    @patch(
-        "builtins.open",
-        new_callable=mock_open,
-        read_data="source".encode("utf-8"),
-    )
-    async def test_get_multiple_named_source_files(self, mock_file):
-        self.fake_conn.fetch.return_value = [
-            {
-                "acct_id": 1,
-                "pro_id": 2,
-                "contest_id": 0,
-                "compiler_type": Compiler.GPP,
-            }
-        ]
-        acct = DummyAccount(1, "user1")
-        self.fake_rs.get.return_value = None
-
-        err, codes, compiler_type = await self.service.get_code(
-            123,
-            acct,
-            "192.168.11.10",
-            ["alice.cpp", "bob.cpp"],
+        self.chal = SimpleNamespace(
+            chal_id=123, pro_id=2, acct_id=1, contest_id=0, compiler_type=Compiler.GPP,
         )
-
-        self.assertIsNone(err)
-        self.assertEqual(
-            codes, {"alice.cpp": "source", "bob.cpp": "source"}
+        self.acct = SimpleNamespace(acct_id=1, name='user', is_kernel=lambda: False)
+        self.pro = SimpleNamespace(
+            problem_type=ProType.BATCH, config=SimpleNamespace(spec_config=None),
         )
-        self.assertEqual(compiler_type, Compiler.GPP)
-        self.assertEqual(mock_file.call_count, 2)
-
-    async def test_get_code_rejects_path_traversal(self):
-        self.fake_conn.fetch.return_value = [
-            {
-                "acct_id": 1,
-                "pro_id": 2,
-                "contest_id": 0,
-                "compiler_type": Compiler.GPP,
-            }
-        ]
-        acct = DummyAccount(1, "user1")
-        self.fake_rs.get.return_value = None
-
-        for filename in (
-            "../secret.cpp",
-            "/etc/passwd",
-            "..\\secret.cpp",
-            "nested/main.cpp",
-            "main.cpp\x00ignored",
+        self.service = CodeService(None, AsyncMock())
+        self.service.rs.get.return_value = None
+        self.get_pro = AsyncMock(return_value=(None, self.pro))
+        self.get_contest = AsyncMock()
+        self.add_log = AsyncMock()
+        for cls, methods in (
+            (ProService, SimpleNamespace(get_pro=self.get_pro)),
+            (ContestService, SimpleNamespace(get_contest=self.get_contest)),
+            (LogService, SimpleNamespace(add_log=self.add_log)),
         ):
-            with self.subTest(filename=filename):
-                err, code, compiler_type = await self.service.get_code(
-                    123,
-                    acct,
-                    "192.168.11.10",
-                    [filename],
-                )
-                self.assertEqual(err, ("Eparam", "Invalid source filename"))
-                self.assertIsNone(code)
-                self.assertIsNone(compiler_type)
+            self.enterContext(patch.object(cls, 'inst', methods, create=True))
 
-    async def test_get_code_rejects_symlink_outside_challenge_directory(self):
-        self.fake_conn.fetch.return_value = [
-            {
-                "acct_id": 1,
-                "pro_id": 2,
-                "contest_id": 0,
-                "compiler_type": Compiler.GPP,
-            }
-        ]
-        acct = DummyAccount(1, "user1")
-        self.fake_rs.get.return_value = None
+    async def get_code(self, **kwargs):
+        return await self.service.get_code(self.chal, self.acct, '192.168.11.10', **kwargs)
+
+    @patch('builtins.open', new_callable=mock_open, read_data='source')
+    async def test_owner_gets_batch_source(self, source):
+        self.assertEqual(await self.get_code(), (None, ProType.BATCH, {'main.cpp': 'source'}))
+        self.get_pro.assert_awaited_once_with(2, ProConst.PRO_STATUS_NORMAL_USER)
+        self.add_log.assert_not_awaited()
+        source.assert_called_once()
+
+    @patch('builtins.open', new_callable=mock_open, read_data='source')
+    async def test_owner_gets_named_communication_sources(self, source):
+        self.pro.problem_type = ProType.COMMUNICATION
+        self.pro.config.spec_config = communication_spec.get_default_config()
+        self.pro.config.spec_config.submission_format = ('alice.%l', 'bob.%l')
+        self.assertEqual(await self.get_code(), (
+            None, ProType.COMMUNICATION, {'alice.cpp': 'source', 'bob.cpp': 'source'},
+        ))
+        self.assertEqual(source.call_count, 2)
+
+    async def test_rejects_path_traversal(self):
+        self.pro.problem_type = ProType.COMMUNICATION
+        self.pro.config.spec_config = communication_spec.get_default_config()
+        for filename in ('../secret.%l', '/etc/passwd.%l', '..\\secret.%l', 'main\x00.%l'):
+            with self.subTest(filename=filename):
+                self.pro.config.spec_config.submission_format = (filename,)
+                self.assertEqual(await self.get_code(), (('Eparam', 'Invalid source filename'), None, None))
+
+    async def test_rejects_symlink_outside_challenge_directory(self):
         original_cwd = os.getcwd()
         with tempfile.TemporaryDirectory() as tempdir:
             try:
                 os.chdir(tempdir)
-                os.makedirs("code/123")
-                with open("secret.cpp", "w", encoding="utf-8") as secret:
-                    secret.write("secret")
-                os.symlink(
-                    os.path.join(tempdir, "secret.cpp"),
-                    "code/123/main.cpp",
-                )
-
-                err, code, compiler_type = await self.service.get_code(
-                    123,
-                    acct,
-                    "192.168.11.10",
-                    ["main.cpp"],
-                )
+                os.makedirs('code/123')
+                os.symlink(os.path.join(tempdir, 'secret.cpp'), 'code/123/main.cpp')
+                result = await self.get_code()
             finally:
                 os.chdir(original_cwd)
+        self.assertEqual(result, (('Eparam', 'Invalid source filename'), None, None))
 
-        self.assertEqual(err, ("Eparam", "Invalid source filename"))
-        self.assertIsNone(code)
-        self.assertIsNone(compiler_type)
+    @patch('builtins.open', side_effect=FileNotFoundError)
+    async def test_missing_file_is_an_error_for_diff_only(self, _source):
+        self.assertEqual(await self.get_code(), (
+            None, ProType.BATCH, {'main.cpp': 'ERROR: The code is lost on the server.'},
+        ))
+        self.assertEqual(await self.get_code(require_files=True), (('Enoext', 'Source file not found'), None, None))
 
-    @patch("builtins.open", side_effect=FileNotFoundError)
-    async def test_get_code_file_not_found(self, mock_file):
-        self.fake_conn.fetch.return_value = [
-            {
-                "acct_id": 1,
-                "pro_id": 2,
-                "contest_id": 0,
-                "compiler_type": Compiler.GPP,
-            }
-        ]
-        acct = DummyAccount(1, "user1")
-        self.fake_rs.get.return_value = None
-        with patch("services.chal.Compiler", side_effect=lambda x: x):
-            err, code, compiler_type = await self.service.get_code(123, acct, '192.168.11.10')
-        self.assertIsNone(err)
-        self.assertIn("ERROR", code)
-        mock_file.assert_called_once()
+    @patch('builtins.open')
+    async def test_unauthorized_viewer_cannot_read_source(self, source):
+        self.chal.acct_id = 2
+        self.assertEqual(await self.get_code(), (('Eacces', 'Permission denied'), None, None))
+        source.assert_not_called()
 
-    async def test_get_code_challenge_not_found(self):
-        self.fake_conn.fetch.return_value = []
-        acct = DummyAccount(1, "user1")
-        err, code, compiler_type = await self.service.get_code(999, acct, '192.168.11.10')
-        self.fake_conn.fetch.assert_awaited_once()
-        self.assertIsNotNone(err)
-        self.assertIsNone(code)
-        self.assertIsNone(compiler_type)
-        self.assertEqual(err[0], "Enoext")
+    @patch('builtins.open', new_callable=mock_open, read_data='source')
+    async def test_allowed_kernel_access_is_logged_and_respects_problem_lock(self, source):
+        self.chal.acct_id = 2
+        self.acct.is_kernel = lambda: True
+        with patch('services.code.config', SimpleNamespace(can_see_code_user=[1], lock_user_list=[])):
+            self.assertEqual(await self.get_code(), (None, ProType.BATCH, {'main.cpp': 'source'}))
+            self.service.rs.get.return_value = b'2'
+            self.assertEqual(await self.get_code(), (('Eacces', 'Permission denied'), None, None))
+        self.add_log.assert_awaited_once()
+        source.assert_called_once()
 
-    @patch(
-        "builtins.open",
-        new_callable=mock_open,
-        read_data="int main(){}".encode("utf-8"),
-    )
-    async def test_get_code_kernel_can_see(self, mock_file):
-        self.fake_conn.fetch.return_value = [
-            {
-                "acct_id": 2,
-                "pro_id": 3,
-                "contest_id": 0,
-                "compiler_type": Compiler.GPP,
-            }
-        ]
-        acct = DummyAccount(10, "admin", kernel=True)
-        self.fake_rs.get.return_value = None
-        from services.log import LogService
+    @patch('builtins.open', new_callable=mock_open, read_data='source')
+    async def test_contest_owner_does_not_need_current_membership(self, source):
+        self.chal.contest_id = 42
+        self.assertEqual(await self.get_code(), (None, ProType.BATCH, {'main.cpp': 'source'}))
+        self.get_pro.assert_awaited_once_with(2, ProConst.PRO_STATUS_CONTEST_USER)
+        self.get_contest.assert_not_awaited()
+        self.add_log.assert_not_awaited()
+        source.assert_called_once()
 
-        LogService.inst = MagicMock()
-        with (
-            patch("services.chal.Compiler", side_effect=lambda x: x),
-            patch("services.log.LogService.inst.add_log", new_callable=AsyncMock),
-            patch(
-                "services.code.config",
-                new=MagicMock(lock_user_list=[10], can_see_code_user=[10]),
-            ),
-        ):
-            err, code, compiler_type = await self.service.get_code(555, acct, '192.168.11.10')
-        self.assertIsNone(err)
-        self.assertIn("int main()", code)
-        mock_file.assert_called_once()
+    @patch('builtins.open')
+    async def test_site_admin_without_contest_admin_role_cannot_read_source(self, source):
+        self.chal.contest_id = 42
+        self.chal.acct_id = 2
+        self.acct.is_kernel = lambda: True
+        self.get_contest.return_value = (None, SimpleNamespace(is_admin=lambda acct: False))
+        with patch('services.code.config', SimpleNamespace(can_see_code_user=[1])):
+            self.assertEqual(await self.get_code(), (('Eacces', 'Permission denied'), None, None))
+        self.add_log.assert_not_awaited()
+        source.assert_not_called()
 
-    @patch(
-        "builtins.open",
-        new_callable=mock_open,
-        read_data="int main(){}".encode("utf-8"),
-    )
-    async def test_get_code_contest_admin(self, mock_file):
-        self.fake_conn.fetch.return_value = [
-            {
-                "acct_id": 2,
-                "pro_id": 3,
-                "contest_id": 42,
-                "compiler_type": Compiler.GPP,
-            }
-        ]
-        acct = DummyAccount(99, "contest_admin")
-        dummy_contest = DummyContest([99])
-        from services.contests import ContestService
-        from services.log import LogService
+    @patch('builtins.open')
+    async def test_missing_contest_does_not_fall_back_to_site_permissions(self, source):
+        self.chal.contest_id = 42
+        self.chal.acct_id = 2
+        self.acct.is_kernel = lambda: True
+        err = ('Enoext', 'Contest not found')
+        self.get_contest.return_value = (err, None)
+        with patch('services.code.config', SimpleNamespace(can_see_code_user=[1])):
+            self.assertEqual(await self.get_code(), (err, None, None))
+        self.add_log.assert_not_awaited()
+        source.assert_not_called()
 
-        LogService.inst = MagicMock()
-        ContestService.inst = MagicMock()
-        with (
-            patch("services.chal.Compiler", side_effect=lambda x: x),
-            patch("services.log.LogService.inst.add_log", new_callable=AsyncMock),
-            patch(
-                "services.contests.ContestService.inst.get_contest",
-                new_callable=AsyncMock,
-            ) as mock_get_contest,
-        ):
-            mock_get_contest.return_value = (None, dummy_contest)
-            err, code, compiler_type = await self.service.get_code(888, acct, '192.168.11.10')
-        self.assertIsNone(err)
-        self.assertIn("int main()", code)
-        mock_file.assert_called_once()
-
-    async def test_get_code_no_permission(self):
-        self.fake_conn.fetch.return_value = [
-            {
-                "acct_id": 2,
-                "pro_id": 3,
-                "contest_id": 0,
-                "compiler_type": Compiler.GPP,
-            }
-        ]
-        acct = DummyAccount(77, "not_allowed", kernel=False)
-        self.fake_rs.get.return_value = None
-        with (
-            patch("services.chal.Compiler", side_effect=lambda x: x),
-            patch(
-                "services.code.config",
-                new=MagicMock(lock_user_list=[], can_see_code_user=[]),
-            ),
-        ):
-            err, code, compiler_type = await self.service.get_code(123, acct, '192.168.11.10')
-        self.assertIsNotNone(err)
-        self.assertIsNone(code)
-        self.assertIsNone(compiler_type)
-        self.assertEqual(err[0], "Eacces")
-
-
-if __name__ == "__main__":
-    unittest.main()
+    @patch('builtins.open', new_callable=mock_open, read_data='source')
+    async def test_contest_admin_access_is_logged(self, source):
+        self.chal.contest_id = 42
+        self.chal.acct_id = 2
+        contest = SimpleNamespace(is_admin=lambda acct: True)
+        self.get_contest.return_value = (None, contest)
+        self.assertEqual(await self.get_code(), (None, ProType.BATCH, {'main.cpp': 'source'}))
+        self.get_contest.assert_awaited_once_with(42)
+        self.get_pro.assert_awaited_once_with(2, ProConst.PRO_STATUS_CONTEST_USER)
+        self.assertIs(self.add_log.await_args.kwargs['handler'].contest, contest)
+        source.assert_called_once()
