@@ -1,7 +1,7 @@
 from handlers.prospec.common.code import ProblemCodeHandler
-from services.pro import ProType
 
 
 class BatchCodeHandler(ProblemCodeHandler):
-    problem_type = ProType.BATCH
-    template = "prospec/common/code"
+    @staticmethod
+    def format_source(files):
+        return {'code': next(iter(files.values()))}

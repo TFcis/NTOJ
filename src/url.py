@@ -8,7 +8,7 @@ from handlers.chal import (
     ChalHandler,
     ChalListHandler,
 )
-from handlers.code import CodeHandler
+from handlers.code import CodeDiffHandler, CodeHandler
 from handlers.contests.url import get_contests_url
 from handlers.index import (
     AbouotHandler,
@@ -53,6 +53,7 @@ def get_url(db, rs, pool):
         (r'/be/submit/(\d+)', SubmitHandler, args),
         (r'/be/submit', SubmitHandler, args),
         (r'/be/chal/(\d+)', ChalHandler, args),
+        (r'/be/chal/diff', CodeDiffHandler, args),
         (r'/be/chal', ChalListHandler, args),
         (r'/be/ws', UnifiedWebSocketHandler, unified_ws_args),
         (r'/be/pack', PackHandler, args),

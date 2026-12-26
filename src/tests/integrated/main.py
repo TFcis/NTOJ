@@ -21,7 +21,7 @@ from .pro import ProTest
 from .acct import SignTest, AcctPageTest
 from .board import BoardTest
 from .bulletin import BulletinTest
-from .chal import ChalTest, ChalListTest
+from .chal import ChalDiffTest, ChalTest, ChalListTest
 from .contest import ContestTest, ContestProblemPermissionTest, FlexibleContestTimeTest
 from .open_graph import OpenGraphTest
 from .proclass import ProClassTest
@@ -212,6 +212,7 @@ class IntegratedTest(AsyncTest):
             CommunicationTest().main,
             OpenGraphTest().main,
             CustomTimezoneTest().main,
+            ChalDiffTest().main,
         ]
         for f in s:
             r = await f()

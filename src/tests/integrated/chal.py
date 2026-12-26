@@ -2,15 +2,17 @@ import asyncio
 from decimal import Decimal
 import json
 import shutil
+from pathlib import Path
 
 from tornado.websocket import websocket_connect
 from tornado.httpclient import HTTPRequest
 
-from services.pro import ProConst, ProService
+from services.contests import ContestService
+from services.pro import ProConst, ProService, ProType
 from services.rate import RateService
 from services.user import UserService
 from services.chal import ChalSearchingParamBuilder, ChalService, ChalConst, Compiler, MessageType, SubtaskResult, TotalResult
-from tests.integrated.util import AsyncTest, AccountContext
+from tests.integrated.util import AsyncTest, AccountContext, BaseUrlSession
 
 
 class ChalTest(AsyncTest):
@@ -184,6 +186,109 @@ class ChalTest(AsyncTest):
                 self.assertAPIReturnValue(res.text, ('S', 1))
 
             await self.wait_for_judge_finish(callback)
+
+
+class ChalDiffTest(AsyncTest):
+    async def _add_chal(self, acct_id, compiler, code, *, pro_id=1, contest_id=0,
+                        problem_type=ProType.BATCH):
+        err, chal_id = await ChalService.inst.add_chal(
+            pro_id, acct_id, contest_id, compiler, code, problem_type,
+        )
+        self.assertIsNone(err)
+        return chal_id
+
+    @staticmethod
+    def _compare(session, before, after):
+        return session.get('chal/diff', params={'before': before, 'after': after})
+
+    async def main(self):
+        before = await self._add_chal(2, Compiler.GPP, 'before_only\n<script>alert(1)</script>\n')
+        after = await self._add_chal(2, Compiler.PYTHON3, 'after_only\n')
+        with AccountContext('test1@test', 'test') as user, AccountContext('admin@test', 'testtest') as admin:
+            res = self._compare(user, before, after)
+            self.assertEqual(res.status_code, 200)
+            self.assertIn('private, no-store', res.headers['Cache-Control'])
+            self.assertIn('main.cpp → main.py', res.text)
+            self.assertIn('-before_only', res.text)
+            self.assertIn('+after_only', res.text)
+            self.assertIn('-&lt;script&gt;alert(1)&lt;/script&gt;', res.text)
+            self.assertNotIn('<script>alert(1)</script>', res.text)
+            self.assertIn('No differences.', self._compare(user, before, before).text)
+            self.assertIn('Enter two valid challenge IDs.', self._compare(user, 'invalid', after).text)
+            self.assertIn('Enter two valid challenge IDs.', self._compare(user, before, 'invalid').text)
+            self.assertIn('Challenge Not Found', self._compare(user, 0, after).text)
+            self.assertAPIReturnValue(
+                user.post('code', data={'chal_id': 'invalid'}).text,
+                ('Eparam', 'Invalid challenge ID'),
+            )
+
+            for pair in ((before, 1), (1, after)):
+                res = self._compare(user, *pair)
+                self.assertIn('Permission denied', res.text)
+                self.assertNotIn('before_only', res.text)
+                self.assertNotIn('after_only', res.text)
+
+            with BaseUrlSession() as guest:
+                self.assertIn('Permission denied', self._compare(guest, before, after).text)
+
+            err, admin_acct = await UserService.inst.info_acct(1)
+            self.assertIsNone(err)
+            err, contest_id = await ContestService.inst.add_default_contest(admin_acct, 'Code Diff')
+            self.assertIsNone(err)
+            contest_chal = await self._add_chal(
+                1, Compiler.PYTHON3, 'contest_only\n', contest_id=contest_id,
+            )
+            res = self._compare(admin, 1, contest_chal)
+            self.assertIn(f'/contests/{contest_id}/chal/{contest_chal}/', res.text)
+            self.assertIn('+contest_only', res.text)
+            res = self._compare(user, before, contest_chal)
+            self.assertIn('Permission denied', res.text)
+            self.assertNotIn('contest_only', res.text)
+
+            # Model an old challenge whose author is no longer a contest member.
+            own_contest_chal = await self._add_chal(
+                2, Compiler.PYTHON3, 'own_contest_source\n', contest_id=contest_id,
+            )
+            self.assertAPIReturnValue(user.get(f'contests/{contest_id}/chal/{own_contest_chal}').text, (
+                'Eacces', 'Permission denied',
+            ))
+            self.assertAPIReturnValue(user.post('code', data={'chal_id': own_contest_chal}).text, (
+                'S', {'compiler_type': 'python', 'code': 'own_contest_source\n'},
+            ))
+            self.assertIn('+own_contest_source', self._compare(user, after, own_contest_chal).text)
+            self.assertIn('+own_contest_source', self._compare(admin, contest_chal, own_contest_chal).text)
+
+            Path(f'code/{after}/main.py').unlink()
+            res = self._compare(user, before, after)
+            self.assertIn('Source file not found', res.text)
+            self.assertNotIn('before_only', res.text)
+
+            err, pro_id = await ProService.inst.add_pro(
+                'Multiple sources', ProConst.STATUS_ONLINE, ProType.COMMUNICATION,
+            )
+            self.assertIsNone(err)
+            err, pro = await ProService.inst.get_pro(pro_id, ProConst.PRO_STATUS_NORMAL_USER)
+            self.assertIsNone(err)
+            pro.config.spec_config.submission_format = ('alice.%l', 'bob.%l')
+            err, _ = await ProService.inst.update_pro_config(pro_id, ProType.COMMUNICATION, pro.config)
+            self.assertIsNone(err)
+
+            first, second = [
+                await self._add_chal(
+                    2, Compiler.GPP, {'alice.cpp': alice, 'bob.cpp': bob},
+                    pro_id=pro_id, problem_type=ProType.COMMUNICATION,
+                )
+                for alice, bob in (('old_alice\n', 'old_bob\n'), ('new_alice\n', 'new_bob\n'))
+            ]
+            res = self._compare(user, first, second)
+            for part in ('alice.cpp', 'bob.cpp', '-old_alice', '+new_alice', '-old_bob', '+new_bob'):
+                self.assertIn(part, res.text)
+            self.assertAPIReturnValue(user.post('code', data={'chal_id': second}).text, (
+                'S', {'compiler_type': 'cpp', 'files': [
+                    {'filename': 'alice.cpp', 'code': 'new_alice\n'},
+                    {'filename': 'bob.cpp', 'code': 'new_bob\n'},
+                ]},
+            ))
 
 
 class ChalListTest(AsyncTest):

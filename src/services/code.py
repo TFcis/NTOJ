@@ -1,11 +1,15 @@
 import logging
 import os
+from types import SimpleNamespace
 
 import config
-from services.chal import Compiler, COMPILER_INFOS
+from services.chal import COMPILER_INFOS, Challenge
 from services.contests import ContestService
-from services.user import Account
 from services.log import LogService
+from services.pro import ProConst, ProService
+from services.prospec.program import get_submission_filenames
+from services.prospec.registry import get_problem_spec
+from services.user import Account
 
 logger = logging.getLogger("tornado.application")
 
@@ -47,81 +51,65 @@ class CodeService:
 
     async def get_code(
         self,
-        chal_id: int,
+        chal: Challenge,
         query_acct: Account,
         query_acct_ip: str,
-        filenames: list[str] | None = None,
+        *,
+        require_files: bool = False,
     ):
-        chal_id = int(chal_id)
+        """Return the problem type and authorized source files by filename."""
+        if chal.contest_id:
+            allow_statuses = ProConst.PRO_STATUS_CONTEST_USER
+        elif query_acct.is_kernel():
+            allow_statuses = ProConst.PRO_STATUS_KERNEL_USER
+        else:
+            allow_statuses = ProConst.PRO_STATUS_NORMAL_USER
+
+        err, pro = await ProService.inst.get_pro(chal.pro_id, allow_statuses)
+        if err:
+            return err, None, None
+
+        if query_acct.acct_id != chal.acct_id:
+            contest = None
+            if chal.contest_id:
+                err, contest = await ContestService.inst.get_contest(chal.contest_id)
+                if err:
+                    return err, None, None
+            if not await can_view_challenge_code(self.rs, query_acct, chal.acct_id, chal.pro_id, contest):
+                return ('Eacces', 'Permission denied'), None, None
+
+            await LogService.inst.add_log(
+                f"{query_acct.name} viewed challenge #{chal.chal_id}", "manage.chal.view",
+                handler=SimpleNamespace(
+                    acct=query_acct, request=SimpleNamespace(remote_ip=query_acct_ip), contest=contest,
+                ),
+            )
 
         try:
-            async with self.db.acquire() as con:
-                result = await con.fetch(
-                    'SELECT "challenge"."acct_id", "challenge"."pro_id", "challenge"."contest_id", "challenge"."compiler_type" '
-                    'FROM "challenge" WHERE "chal_id" = $1;',
-                    chal_id,
-                )
-                if len(result) != 1:
-                    return ('Enoext', 'Challenge not found'), None, None
-                result = result[0]
+            spec = get_problem_spec(pro.problem_type)
+        except NotImplementedError as exc:
+            return ('Enotsupport', str(exc)), None, None
+        try:
+            filenames = get_submission_filenames(
+                spec, pro.config.spec_config, COMPILER_INFOS[chal.compiler_type].source_ext,
+            )
+            paths = [resolve_challenge_code_path(chal.chal_id, name) for name in filenames]
+        except (TypeError, ValueError):
+            return ('Eparam', 'Invalid source filename'), None, None
 
-                target_acct_id, pro_id, contest_id, compiler_type = int(result['acct_id']), int(result['pro_id']), int(
-                    result['contest_id']), Compiler(result['compiler_type'])
-        except Exception as e:
-            logger.error(f"Error fetching code for challenge {chal_id}: {e}", exc_info=True)
-            return ('Eunk', 'Unknown error'), None, None
-
-        contest = None
-        if contest_id and query_acct.acct_id != target_acct_id:
-            err, contest = await ContestService.inst.get_contest(contest_id)
-            if err:
-                return err, None, None
-        can_see = await can_view_challenge_code(self.rs, query_acct, target_acct_id, pro_id, contest)
-        if can_see and query_acct.acct_id != target_acct_id:
-            class Object:
-                pass
-            handler = Object()
-            handler.acct = Object()
-            handler.acct.acct_id = query_acct.acct_id
-            handler.request = Object()
-            handler.request.remote_ip = query_acct_ip
-            if contest is not None:
-                handler.contest = contest
-            await LogService.inst.add_log(f"{query_acct.name} viewed challenge #{chal_id}", "manage.chal.view", handler=handler)
-
-        if can_see:
-            source_ext = COMPILER_INFOS[compiler_type].source_ext
-            return_file_mapping = filenames is not None
-            if filenames is None:
-                filenames = [f"main.{source_ext}"]
-            if not isinstance(filenames, (list, tuple)) or not filenames:
-                return ('Eparam', 'Invalid source filename'), None, None
+        files = {}
+        for filename, path in zip(filenames, paths):
             try:
-                if len(filenames) != len(set(filenames)):
-                    raise ValueError("Duplicate source filename")
-                source_paths = [
-                    (filename, resolve_challenge_code_path(chal_id, filename))
-                    for filename in filenames
-                ]
-            except (TypeError, ValueError):
-                return ('Eparam', 'Invalid source filename'), None, None
-            codes = {}
+                with open(path, encoding='utf-8', newline='') as source:
+                    files[filename] = source.read()
+            except FileNotFoundError:
+                if require_files:
+                    return ('Enoext', 'Source file not found'), None, None
+                files[filename] = 'ERROR: The code is lost on the server.'
+            except (OSError, UnicodeError):
+                logger.exception("Error reading code for challenge %s", chal.chal_id)
+                if require_files:
+                    return ('Eunk', 'Failed to read source file'), None, None
+                files[filename] = 'ERROR: Failed to read the code from the server.'
 
-            for filename, source_path in source_paths:
-                try:
-                    with open(source_path, 'rb') as code_f:
-                        codes[filename] = code_f.read().decode('utf-8')
-
-                except FileNotFoundError:
-                    codes[filename] = 'ERROR: The code is lost on the server.'
-
-                except OSError as e:
-                    logger.error(f"Error reading code for challenge {chal_id}: {e}", exc_info=True)
-                    codes[filename] = 'ERROR: Failed to read the code from the server.'
-
-            code = codes if return_file_mapping else next(iter(codes.values()))
-
-        else:
-            return ('Eacces', 'Permission denied'), None, None
-
-        return None, code, compiler_type
+        return None, pro.problem_type, files
